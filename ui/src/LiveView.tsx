@@ -1,4 +1,18 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
+import {
+  Camera,
+  Captions,
+  Mic,
+  Mic2,
+  MicOff,
+  Monitor,
+  Pause,
+  Play,
+  Sparkles,
+  Square,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import { voiceNumbersFromLines } from "./format";
 import {
   counterpartLanguage,
@@ -22,10 +36,51 @@ function clock(seconds: number): string {
   return `${minutes}:${rest}`;
 }
 
+/// 官网同款的三根跳动电平条；`--v` 交给 CSS，动画在原值上下呼吸，
+/// 既有真实电平的起伏，静音时也不会完全僵住。
+function LevelBars({ level, on }: { level: number; on: boolean }) {
+  const value = on ? Math.max(0.16, Math.min(1, level * 1.8)) : 0.16;
+  return (
+    <span className={`level-bars ${on ? "on" : "off"}`} aria-hidden="true">
+      {[1, 0.72, 0.9].map((scale, index) => (
+        <i
+          key={index}
+          style={{ "--v": Math.max(0.14, value * scale) } as CSSProperties}
+        />
+      ))}
+    </span>
+  );
+}
+
+function ChannelChip({
+  icon: Icon,
+  label,
+  tone,
+  on,
+  level,
+}: {
+  icon: LucideIcon;
+  label: string;
+  tone: "indigo" | "mint";
+  on: boolean;
+  level: number;
+}) {
+  return (
+    <span className={`channel-chip ${tone} ${on ? "" : "off"}`}>
+      <Icon size={13} />
+      <span>{label}</span>
+      <LevelBars level={level} on={on} />
+    </span>
+  );
+}
+
 interface Props {
   state: MeetingState;
   elapsed: number;
   micEnabled: boolean;
+  /** 当前电平（0–1），用于两路音频的跳动条。 */
+  micLevel: number;
+  systemAudioLevel: number;
   lines: TranscriptLine[];
   /** 会议形式：线上分电脑 / 麦克风，线下多人共麦按声音分人。 */
   mode: MeetingMode;
@@ -72,6 +127,8 @@ export function LiveView({
   state,
   elapsed,
   micEnabled,
+  micLevel,
+  systemAudioLevel,
   lines,
   mode,
   onModeChange,
@@ -110,6 +167,8 @@ export function LiveView({
   const room = mode === "Room";
   const [tab, setTab] = useState<"transcript" | "notes">("transcript");
   const numbers = room ? voiceNumbersFromLines(lines, null) : null;
+  // 会议和设置页共用同一个采集器：会中看的是「正在收听」，不是设置页的试听开关。
+  const channelsLive = running;
 
   /** 线下会议按声纹编号，线上会议还是「麦克风 / 电脑」。 */
   const tagOf = (line: TranscriptLine): { text: string; tone: string } => {
@@ -126,7 +185,10 @@ export function LiveView({
     <section className="live">
       <header className="live-head">
         <div>
-          <p className="live-eyebrow">实时面板</p>
+          <p className="live-eyebrow">
+            <Sparkles size={12} />
+            实时面板
+          </p>
           <h1>{active ? "正在收听" : "准备好，就开始"}</h1>
           <p className="live-sub">
             {active
@@ -145,6 +207,31 @@ export function LiveView({
           {active && <b className="live-clock">{clock(elapsed)}</b>}
         </div>
       </header>
+
+      {active && (
+        <div className="live-channels">
+          {!room && (
+            <ChannelChip
+              icon={Monitor}
+              label="电脑声音"
+              tone="indigo"
+              on={channelsLive}
+              level={systemAudioLevel}
+            />
+          )}
+          <ChannelChip
+            icon={Mic2}
+            label={room ? "麦克风 · 多人" : "麦克风"}
+            tone="mint"
+            on={channelsLive && micEnabled}
+            level={micLevel}
+          />
+          <span className="live-channels-state">
+            <Captions size={13} />
+            {translationOn ? "字幕翻译开" : "只记原文"}
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="banner error live-banner">
@@ -202,6 +289,7 @@ export function LiveView({
             disabled={busy || modelMissing}
             onClick={onStart}
           >
+            <Mic size={16} />
             {modelMissing
               ? "先下载识别模型"
               : busy
@@ -216,15 +304,18 @@ export function LiveView({
             disabled={busy}
             onClick={() => onPause(running)}
           >
+            {running ? <Pause size={14} /> : <Play size={14} />}
             {running ? "暂停" : "继续"}
           </button>
           <button className="ghost" disabled={busy} onClick={onStop}>
+            <Square size={12} />
             停止并保存
           </button>
           <button
             className={`ghost ${micEnabled ? "" : "off"}`}
             onClick={onToggleMic}
           >
+            {micEnabled ? <Mic2 size={14} /> : <MicOff size={14} />}
             {micEnabled ? "麦克风开" : "麦克风关"}
           </button>
           <button
@@ -232,6 +323,7 @@ export function LiveView({
             disabled={snapshotBusy}
             onClick={onSnapshot}
           >
+            <Camera size={14} />
             {snapshotBusy ? "选区截图…" : "截图插入"}
           </button>
         </div>
@@ -380,9 +472,20 @@ export function LiveView({
                 return (
                   <li key={line.id} className="live-line">
                     <span className="live-time">{clock(line.t)}</span>
-                    <span className={`live-tag ${tag.tone}`}>{tag.text}</span>
-                    <p>{line.src}</p>
-                    {line.dst && <p className="live-dst">{line.dst}</p>}
+                    <span className={`live-tag ${tag.tone}`}>
+                      {room ? (
+                        <Users size={11} />
+                      ) : line.speaker === "me" ? (
+                        <Mic2 size={11} />
+                      ) : (
+                        <Monitor size={11} />
+                      )}
+                      {tag.text}
+                    </span>
+                    <div className="live-text">
+                      <p>{line.src}</p>
+                      {line.dst && <p className="live-dst">{line.dst}</p>}
+                    </div>
                   </li>
                 );
               })}
@@ -397,6 +500,13 @@ export function LiveView({
                       room || partial.source !== "mic" ? "them" : "me"
                     }`}
                   >
+                    {room ? (
+                      <Users size={11} />
+                    ) : partial.source === "mic" ? (
+                      <Mic2 size={11} />
+                    ) : (
+                      <Monitor size={11} />
+                    )}
                     {room
                       ? "说话中"
                       : partial.source === "mic"

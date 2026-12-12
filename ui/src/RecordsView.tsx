@@ -1,4 +1,15 @@
 import { useEffect, useState } from "react";
+import {
+  NotebookText,
+  Pause,
+  Pencil,
+  Play,
+  RefreshCw,
+  Sparkles,
+  Square,
+  Star,
+  Upload,
+} from "lucide-react";
 import { api } from "./api";
 import {
   formatClock,
@@ -243,7 +254,10 @@ export function RecordsView({
     <div className="records">
       <header className="page-head">
         <div>
-          <h1>会议记录</h1>
+          <h1>
+            <NotebookText size={20} />
+            会议记录
+          </h1>
           <p className="muted">
             {sessions.length > 0
               ? `本机共 ${sessions.length} 场会议 · 把音频/视频拖进窗口也能导入`
@@ -252,6 +266,7 @@ export function RecordsView({
         </div>
         <div className="head-actions">
           <button className="ghost" onClick={onRefresh} disabled={loading}>
+            <RefreshCw size={14} />
             刷新
           </button>
           {importing ? (
@@ -260,10 +275,12 @@ export function RecordsView({
             </button>
           ) : (
             <button className="ghost" onClick={onImport}>
+              <Upload size={14} />
               导入音视频
             </button>
           )}
           <button className="primary" onClick={onCreateDemo} disabled={loading}>
+            <Sparkles size={14} />
             导入示例会议
           </button>
         </div>
@@ -283,10 +300,12 @@ export function RecordsView({
               </button>
             ) : (
               <button className="primary" onClick={onImport}>
+                <Upload size={14} />
                 导入音视频
               </button>
             )}
             <button className="ghost" onClick={onCreateDemo}>
+              <Sparkles size={14} />
               创建一场示例会议
             </button>
           </div>
@@ -370,7 +389,10 @@ export function RecordsView({
                   <span className="session-badges">
                     <span className="pill">{item.lineCount} 句</span>
                     {item.starredCount > 0 && (
-                      <span className="pill warn">★ {item.starredCount}</span>
+                      <span className="pill warn">
+                        <Star size={10} fill="currentColor" />
+                        {item.starredCount}
+                      </span>
                     )}
                     {item.hasNotes && (
                       <span className="pill indigo">有纪要</span>
@@ -821,7 +843,15 @@ function SessionDetail({
                         }
                         onClick={() => onPlayLine(line)}
                       >
-                        {active ? (playback?.paused ? "▶" : "❚❚") : "▶"}
+                        {active ? (
+                          playback?.paused ? (
+                            <Play size={10} />
+                          ) : (
+                            <Pause size={10} />
+                          )
+                        ) : (
+                          <Play size={10} />
+                        )}
                       </button>
                     ) : null}
                     <span className="clock">{formatClock(line.t)}</span>
@@ -835,7 +865,10 @@ function SessionDetail({
                       title={line.starred ? "取消标星" : "标星"}
                       onClick={() => onToggleStar(line)}
                     >
-                      {line.starred ? "★" : "☆"}
+                      <Star
+                        size={13}
+                        fill={line.starred ? "currentColor" : "none"}
+                      />
                     </button>
                     <button
                       className="line-star"
@@ -849,7 +882,7 @@ function SessionDetail({
                         setConfirmLine(null);
                       }}
                     >
-                      ✎
+                      <Pencil size={12} />
                     </button>
                   </div>
                   {editing?.id === line.id ? (
@@ -932,7 +965,7 @@ function SessionDetail({
                             title="停止播放"
                             onClick={onStopPlay}
                           >
-                            ■
+                            <Square size={10} />
                           </button>
                         </div>
                       )}

@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
+import {
+  Info,
+  Mic2,
+  NotebookText,
+  SlidersHorizontal,
+  type LucideIcon,
+} from "lucide-react";
 import { check as checkUpdater } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { api } from "./api";
@@ -101,11 +108,11 @@ interface Props {
 
 type SettingsTab = "general" | "notes" | "devices" | "about";
 
-const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
-  { id: "general", label: "常规" },
-  { id: "notes", label: "纪要" },
-  { id: "devices", label: "设备与权限" },
-  { id: "about", label: "关于" },
+const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: LucideIcon }> = [
+  { id: "general", label: "常规", icon: SlidersHorizontal },
+  { id: "notes", label: "纪要", icon: NotebookText },
+  { id: "devices", label: "设备与权限", icon: Mic2 },
+  { id: "about", label: "关于", icon: Info },
 ];
 
 export function SettingsView(props: Props) {
@@ -127,7 +134,10 @@ export function SettingsView(props: Props) {
     <div className="settings">
       <header className="page-head">
         <div>
-          <h1>设置</h1>
+          <h1>
+            <SlidersHorizontal size={20} />
+            设置
+          </h1>
           <p className="muted">
             改动会自动保存到本机；密钥只写入 macOS Keychain。
           </p>
@@ -142,15 +152,16 @@ export function SettingsView(props: Props) {
       </header>
 
       <nav className="settings-tabs" role="tablist" aria-label="设置分类">
-        {SETTINGS_TABS.map((item) => (
+        {SETTINGS_TABS.map(({ id, label, icon: Icon }) => (
           <button
-            key={item.id}
+            key={id}
             role="tab"
-            aria-selected={tab === item.id}
-            className={`settings-tab ${tab === item.id ? "active" : ""}`}
-            onClick={() => setTab(item.id)}
+            aria-selected={tab === id}
+            className={`settings-tab ${tab === id ? "active" : ""}`}
+            onClick={() => setTab(id)}
           >
-            {item.label}
+            <Icon size={14} />
+            {label}
           </button>
         ))}
       </nav>

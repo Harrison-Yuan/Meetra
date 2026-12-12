@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CalendarDays, Check, ListTodo, RefreshCw } from "lucide-react";
 import { api } from "./api";
 import { formatDate } from "./format";
 import type { TodoEntry } from "./types";
@@ -64,7 +65,10 @@ export function TodoView({ onError, onMessage, onOpenSession }: Props) {
     <div className="todos">
       <header className="page-head">
         <div>
-          <h1>待办中心</h1>
+          <h1>
+            <ListTodo size={20} />
+            待办中心
+          </h1>
           <p className="muted">
             {todos.length > 0
               ? `${openCount} 条待办未完成，共 ${todos.length} 条`
@@ -91,9 +95,11 @@ export function TodoView({ onError, onMessage, onOpenSession }: Props) {
             </button>
           </div>
           <button className="ghost" onClick={() => void load()} disabled={loading}>
+            <RefreshCw size={14} />
             刷新
           </button>
           <button className="primary" onClick={() => void exportIcs()} disabled={openCount === 0}>
+            <CalendarDays size={14} />
             导出日历
           </button>
         </div>
@@ -115,7 +121,9 @@ export function TodoView({ onError, onMessage, onOpenSession }: Props) {
 
       {visible.length === 0 ? (
         <section className="empty-card">
-          <div className="empty-mark">✓</div>
+          <div className="empty-mark">
+            <Check size={22} />
+          </div>
           <h2>{todos.length === 0 ? "还没有待办" : "都完成了"}</h2>
           <p className="muted">
             {todos.length === 0
@@ -135,7 +143,7 @@ export function TodoView({ onError, onMessage, onOpenSession }: Props) {
                 onClick={() => void toggle(entry)}
                 title={entry.done ? "标记为未完成" : "标记为完成"}
               >
-                {entry.done ? "✓" : ""}
+                {entry.done ? <Check size={12} strokeWidth={3} /> : ""}
               </button>
               <div className="todo-body">
                 <p className="todo-text">{entry.text}</p>

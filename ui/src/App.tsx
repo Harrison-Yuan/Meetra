@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
+import {
+  AudioLines,
+  FolderOpen,
+  ListTodo,
+  Mic,
+  NotebookText,
+  SlidersHorizontal,
+} from "lucide-react";
 import { api } from "./api";
 import { formatClock, formatDuration } from "./format";
 import { LiveView } from "./LiveView";
@@ -119,51 +126,6 @@ function sessionMarkdown(session: Session): string {
     );
   }
   return parts.join("\n\n");
-}
-
-/** 侧栏图标：统一 1.6px 描边，避免引入图标库。 */
-function NavIcon({ name }: { name: "live" | "records" | "todos" | "settings" }) {
-  const paths: Record<typeof name, ReactNode> = {
-    live: (
-      <>
-        <path d="M3 12h3.2l2.3-6.5 4 13 2.3-6.5H21" />
-      </>
-    ),
-    records: (
-      <>
-        <path d="M7 3.6h6.6L18 8v12.4H7z" />
-        <path d="M13.4 3.6V8H18" />
-        <path d="M9.8 12.6h5.2M9.8 16h5.2" />
-      </>
-    ),
-    todos: (
-      <>
-        <rect x="3.8" y="3.8" width="16.4" height="16.4" rx="5" />
-        <path d="M8.4 12.2l2.5 2.5 4.8-5.2" />
-      </>
-    ),
-    settings: (
-      <>
-        <path d="M4 7.2h8.4M16.4 7.2H20M4 16.8h3.2M11.2 16.8H20" />
-        <circle cx="14.4" cy="7.2" r="2.2" />
-        <circle cx="9.2" cy="16.8" r="2.2" />
-      </>
-    ),
-  };
-  return (
-    <svg
-      className="nav-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {paths[name]}
-    </svg>
-  );
 }
 
 export function App() {
@@ -1662,7 +1624,11 @@ export function App() {
             else setView("live");
           }}
         >
-          <span className="sidebar-cta-dot" />
+          {meeting.state === "idle" ? (
+            <Mic className="sidebar-cta-icon" size={16} />
+          ) : (
+            <span className="sidebar-cta-dot" />
+          )}
           <span className="sidebar-cta-label">
             {meeting.state === "idle"
               ? "开始会议"
@@ -1680,7 +1646,7 @@ export function App() {
             className={`nav-item ${view === "live" ? "active" : ""}`}
             onClick={() => setView("live")}
           >
-            <NavIcon name="live" />
+            <AudioLines className="nav-icon" size={18} />
             <span>实时面板</span>
             {meeting.state !== "idle" && <small>收听中</small>}
           </button>
@@ -1688,7 +1654,7 @@ export function App() {
             className={`nav-item ${view === "records" ? "active" : ""}`}
             onClick={() => setView("records")}
           >
-            <NavIcon name="records" />
+            <NotebookText className="nav-icon" size={18} />
             <span>会议记录</span>
             <span className="nav-count">{sessions.length}</span>
           </button>
@@ -1696,14 +1662,14 @@ export function App() {
             className={`nav-item ${view === "todos" ? "active" : ""}`}
             onClick={() => setView("todos")}
           >
-            <NavIcon name="todos" />
+            <ListTodo className="nav-icon" size={18} />
             <span>待办中心</span>
           </button>
           <button
             className={`nav-item ${view === "settings" ? "active" : ""}`}
             onClick={() => setView("settings")}
           >
-            <NavIcon name="settings" />
+            <SlidersHorizontal className="nav-icon" size={18} />
             <span>设置</span>
           </button>
         </nav>
@@ -1719,6 +1685,7 @@ export function App() {
             {info ? `${info.platform} · 内核 ${info.version}` : "正在读取…"}
           </div>
           <button className="ghost small" onClick={openDataDir}>
+            <FolderOpen size={13} />
             打开数据目录
           </button>
         </div>
@@ -1789,6 +1756,8 @@ export function App() {
             state={meeting.state}
             elapsed={meetingElapsed}
             micEnabled={meeting.micEnabled}
+            micLevel={micLevel}
+            systemAudioLevel={systemAudioLevel}
             lines={meetingLines}
             mode={settings?.meetingMode ?? "Online"}
             onModeChange={selectMeetingMode}
