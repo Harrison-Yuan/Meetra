@@ -33,6 +33,8 @@ const SYSTEM_PROMPT: &str = "\
 - 模板列出的每个 key 都要出现在 sections 里；没有内容就写空数组。\n\
 - conclusions、todos 直接写在顶层，不要放进 sections。\n\
 - 没有启用议题或术语时不要输出对应字段。\n\
+- 带 ★ 的句子是用户标出的重点，摘要、结论和待办要优先覆盖。\n\
+- 用户自己的笔记优先级最高，和逐字稿冲突时以用户笔记为准。\n\
 - 秒数是这一条在会议里出现的时间；不确定可以省略。\n\
 - 没有的信息留空，不要编造。";
 
@@ -52,9 +54,11 @@ fn transcript_text(lines: &[TranscriptLine], limit: usize) -> String {
         } else {
             "对方"
         };
+        // 星标是用户点出的重点，提示词里要看得出来。
+        let star = if line.starred == Some(true) { "★ " } else { "" };
         let row = format!(
-            "[{:02}:{:02}] {}: {}\n",
-            minutes, seconds, speaker, line.src
+            "[{:02}:{:02}] {}{}: {}\n",
+            minutes, seconds, star, speaker, line.src
         );
         if out.len() + row.len() > limit {
             out.push_str("……（逐字稿过长，后面部分未包含）\n");
@@ -101,6 +105,7 @@ fn notes_are_empty(notes: &MeetingNotes) -> bool {
 fn user_prompt(
     template: &NoteTemplate,
     language: &str,
+    user_notes: Option<&str>,
     base: Option<&MeetingNotes>,
     lines: &[TranscriptLine],
     ended: bool,
@@ -140,6 +145,11 @@ fn user_prompt(
     if !template.terms {
         out.push_str("- 不要输出 terms。\n");
     }
+    if let Some(user_notes) = user_notes.map(str::trim).filter(|text| !text.is_empty()) {
+        out.push_str("\n用户自己的笔记（优先采纳；和逐字稿冲突时以用户笔记为准）：\n");
+        out.push_str(user_notes);
+        out.push('\n');
+    }
     if let Some(base) = base {
         out.push_str("\n当前纪要（JSON）：\n");
         out.push_str(&serde_json::to_string(base).unwrap_or_default());
@@ -160,10 +170,11 @@ pub fn generate(
     lines: &[TranscriptLine],
     template_id: &str,
     language: &str,
+    user_notes: Option<&str>,
 ) -> Result<MeetingNotes> {
     let store = TemplateStore::open(crate::paths::paths().roaming.join("templates.json"));
     let template = store.find(template_id);
-    generate_with(config, lines, &template, language)
+    generate_with(config, lines, &template, language, user_notes)
 }
 
 /// 用指定模板生成纪要。超长会议按提示词预算分块，后一块在前一块的纪要上继续合并。
@@ -172,6 +183,7 @@ pub fn generate_with(
     lines: &[TranscriptLine],
     template: &NoteTemplate,
     language: &str,
+    user_notes: Option<&str>,
 ) -> Result<MeetingNotes> {
     if !config.usable() {
         return Err(CoreError::Message("AI 服务未配置，无法生成纪要".into()));
@@ -186,7 +198,7 @@ pub fn generate_with(
             &config.provider,
             config.key.as_deref(),
             SYSTEM_PROMPT,
-            &user_prompt(template, language, base.as_ref(), chunk, true),
+            &user_prompt(template, language, user_notes, base.as_ref(), chunk, true),
             REQUEST_TIMEOUT,
             ai::Priority::Notes,
         )
@@ -213,6 +225,7 @@ pub fn update_live(
     previous: Option<&MeetingNotes>,
     template_id: &str,
     language: &str,
+    user_notes: Option<&str>,
 ) -> Result<MeetingNotes> {
     if !config.usable() {
         return Err(CoreError::Message("AI 服务未配置，无法更新纪要".into()));
@@ -237,7 +250,7 @@ pub fn update_live(
             &config.provider,
             config.key.as_deref(),
             SYSTEM_PROMPT,
-            &user_prompt(&template, language, base.as_ref(), segment, false),
+            &user_prompt(&template, language, user_notes, base.as_ref(), segment, false),
             REQUEST_TIMEOUT,
             ai::Priority::Notes,
         )
@@ -375,7 +388,7 @@ mod tests {
             .into_iter()
             .find(|template| template.id == "weekly")
             .unwrap();
-        let prompt = user_prompt(&weekly, "简体中文", None, &[], true);
+        let prompt = user_prompt(&weekly, "简体中文", None, None, &[], true);
         assert!(prompt.contains("progress（本周进展"));
         assert!(prompt.contains("每条带负责人"));
         assert!(prompt.contains("todos（待办事项；todo，每条带负责人，每条带截止时间）"));
@@ -413,7 +426,7 @@ mod tests {
             src: "新增内容".into(),
             ..TranscriptLine::default()
         }];
-        let prompt = user_prompt(&weekly, "简体中文", Some(&base), &lines, false);
+        let prompt = user_prompt(&weekly, "简体中文", None, Some(&base), &lines, false);
         assert!(prompt.contains("会议还在进行"));
         assert!(prompt.contains("当前纪要（JSON）"));
         assert!(prompt.contains("已有摘要"));
@@ -453,9 +466,42 @@ mod tests {
             key: None,
         };
         let template = builtin().remove(0);
-        let error = generate_with(&config, &[TranscriptLine::default()], &template, "简体中文")
-            .unwrap_err()
-            .to_string();
+        let error = generate_with(
+            &config,
+            &[TranscriptLine::default()],
+            &template,
+            "简体中文",
+            None,
+        )
+        .unwrap_err()
+        .to_string();
         assert!(error.contains("未配置"), "{error}");
+    }
+
+    #[test]
+    fn starred_lines_and_user_notes_reach_the_prompt() {
+        let weekly = builtin()
+            .into_iter()
+            .find(|template| template.id == "weekly")
+            .unwrap();
+        let lines = vec![TranscriptLine {
+            t: 30.0,
+            speaker: "them".into(),
+            src: "下周灰度".into(),
+            starred: Some(true),
+            ..TranscriptLine::default()
+        }];
+        let prompt = user_prompt(
+            &weekly,
+            "简体中文",
+            Some(" 重点：灰度风险 "),
+            None,
+            &lines,
+            true,
+        );
+        assert!(prompt.contains("★ 对方: 下周灰度"), "{prompt}");
+        assert!(prompt.contains("用户自己的笔记"));
+        assert!(prompt.contains("重点：灰度风险"));
+        assert!(SYSTEM_PROMPT.contains("带 ★ 的句子"));
     }
 }

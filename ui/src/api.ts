@@ -112,6 +112,13 @@ export const api = {
     invoke<SessionSummary[]>("search_sessions", { query }),
   toggleLineStar: (id: string, lineId: string) =>
     invoke<boolean | null>("toggle_line_star", { id, lineId }),
+  updateLineText: (id: string, lineId: string, src: string, dst: string | null) =>
+    invoke<boolean>("update_line_text", { id, lineId, src, dst }),
+  deleteLine: (id: string, lineId: string) =>
+    invoke<boolean>("delete_line", { id, lineId }),
+  setUserNotes: (id: string, notes: string) =>
+    invoke<void>("set_user_notes", { id, notes }),
+  regenerateNotes: (id: string) => invoke<void>("regenerate_notes", { id }),
   renameSpeaker: (id: string, voice: number, name: string) =>
     invoke<void>("rename_speaker", { id, voice, name }),
   sessionVoices: (id: string) => invoke<VoiceInfo[]>("session_voices", { id }),

@@ -403,7 +403,11 @@ UI 参考（只参考交互与信息结构）：
   - [x] 搜索（标题、逐字稿原文/译文、纪要、我的笔记）
   - [x] 分组（新建、移动；分组里有会议时不能删）
   - [x] 标星（逐句标星，列表显示标星数）
+  - [x] 逐字稿单句改字/删除（`SessionStore::update_line_text` / `delete_line`；手改后清掉过期的词库纠正，`Ctrl+Enter` 保存、`Esc` 取消、删除需再点一次确认）
+  - [x] 我的笔记与重点注入纪要（`session.userNotes` 落盘；星标句加 ★、笔记单独成段进提示词，详情页可保存笔记并重新生成纪要）
   - [x] 归档/恢复、永久删除（文件夹一起删）
+  - [x] 崩溃不丢会：逐字稿每 2 秒落盘；Cmd+Q / 托盘退出时先正常收尾正在进行的会议（保存最后一批逐字稿、翻译与录音）
+  - [x] 启动恢复：`record::recover` 把 `recordings` 里残留的 WAV 修复头部后归档为 `audio.wav`（取更完整的一路），中断的空会议与结束时空会议一样清掉
 - [x] 待办中心（`huiyi-core::todos` + 界面「待办中心」）
   - [x] 聚合行动项（所有会议纪要，未完成在前、按会议时间倒序）
   - [x] 勾选完成（写回 `session.json`）
@@ -439,6 +443,14 @@ UI 参考（只参考交互与信息结构）：
 - 线下模式不再启动系统声音采集，省掉一次屏幕录制授权尝试；麦克风通行也会参与在线分人与会后整场重分人，旧记录缺 `mode` 字段按线上理解，`session.json` 读写兼容。
 - 单测补了设置默认与落盘读回、线下模式通道映射、线下标签回退；`cargo test --workspace`、`cargo check --workspace`、`npm --prefix ui run build` 通过。
 - 真机三人轮流发言待验证（需要一支共用麦克风）；抢话重叠仍不拆分（见 M6 未完成项）。
+
+验证记录（2026-12-13，记录正确性）：
+
+- `SessionStore` 新增 `update_line_text` / `delete_line` / `set_user_notes`，沿用临时文件 + `rename` 原子落盘；改原文时清空该行 `fixes`，空白笔记落成 `None`，`session.json` 仍兼容 Cicada。
+- 纪要提示词：星标句输出为 `★ 发言人: 内容`，个人笔记单独成段并声明「与逐字稿冲突时以用户笔记为准」；会后生成与会中增量更新都带上。
+- Tauri 新增 `update_line_text` / `delete_line` / `set_user_notes` / `regenerate_notes`，记录页逐句可编辑（`Ctrl+Enter` 保存、`Esc` 取消、删除二次确认），「我的笔记」保存后可重新生成纪要。
+- 单测补了改字/清 `fixes`/删句/笔记落盘与重开读回、星标与笔记进提示词；`cargo test --workspace`、`cargo check --workspace`、`npm --prefix ui run build` 通过；用 mock IPC 在 Chrome 里确认编辑框与笔记区渲染正常。
+- 崩溃恢复：`record::repair` 按真实文件大小补回 WAV 头部，`record::recover` 归档残留录音并清理中断的空会议；单测模拟了「头部长度为 0 的崩溃 WAV」与「有逐字稿/空会议各一场」两种情况。退出收尾（Cmd+Q / 托盘）已接 `RunEvent::ExitRequested`，需真机开一场会后退出确认录音与最后几句都落盘。
 
 参考：`Speakers.cs`、`Rediarizer.cs`、`Glossary.cs`、`HeardText.cs`、`NoteTemplates.cs`、`SessionSearch.cs`、`SessionOrganization.cs`、`TodoCenter.cs`。
 

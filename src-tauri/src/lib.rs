@@ -97,7 +97,7 @@ impl AppState {
             huiyi_core::log::debug(format!("app: 数据目录不可用 ({error})"));
         }
         let settings = AppSettings::load(&paths.settings_file());
-        let store = match SessionStore::open(paths.sessions()) {
+        let mut store = match SessionStore::open(paths.sessions()) {
             Ok(store) => store,
             Err(error) => {
                 huiyi_core::log::debug(format!("store: 打开失败 ({error})"));
@@ -110,6 +110,11 @@ impl AppState {
             }
         };
         huiyi_core::log::debug("app: 启动 huiyi-rust");
+        // 上次进程在会议中途退出时，`recordings` 里会留下没归档的 WAV；先收进会议文件夹。
+        let recovered = record::recover(&mut store, &paths.recordings());
+        if recovered > 0 {
+            huiyi_core::log::debug(format!("record: 恢复了 {recovered} 场中断会议的录音"));
+        }
         let sync_status = read_sync_status(&paths.roaming.join("sync-state.json"));
         // 超过保留天数的本地录音在启动时清掉，不阻塞界面。
         let pruned = record::prune(&store, settings.audio_retention_days);
@@ -1287,8 +1292,13 @@ fn spawn_notes(app: &AppHandle, state: &AppState, session: Session) {
     let _ = std::thread::Builder::new()
         .name("huiyi-notes".into())
         .spawn(move || {
-            let result =
-                huiyi_core::notes::generate(&config, &session.lines, &template_id, &language);
+            let result = huiyi_core::notes::generate(
+                &config,
+                &session.lines,
+                &template_id,
+                &language,
+                session.user_notes.as_deref(),
+            );
             let notes = match result {
                 Ok(notes) => notes,
                 Err(error) => {
@@ -1355,9 +1365,13 @@ fn spawn_live_notes(app: &AppHandle, state: &AppState, session_id: String) {
                         continue;
                     }
                     let session = controller.session();
-                    (session.notes.clone(), session.lines.clone())
+                    (
+                        session.notes.clone(),
+                        session.lines.clone(),
+                        session.user_notes.clone(),
+                    )
                 };
-                let (previous, lines) = snapshot;
+                let (previous, lines, user_notes) = snapshot;
                 let covered = previous
                     .as_ref()
                     .map(|notes| notes.covered.max(0) as usize)
@@ -1391,6 +1405,7 @@ fn spawn_live_notes(app: &AppHandle, state: &AppState, session_id: String) {
                     previous.as_ref(),
                     &template_id,
                     &language,
+                    user_notes.as_deref(),
                 ) {
                     Ok(notes) => {
                         failures = 0;
@@ -2120,6 +2135,60 @@ fn toggle_line_star(
     guard
         .toggle_line_star(&id, &line_id)
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn update_line_text(
+    id: String,
+    line_id: String,
+    src: String,
+    dst: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let mut guard = state.store.lock().map_err(|_| "会议库被占用".to_string())?;
+    guard
+        .update_line_text(&id, &line_id, &src, dst.as_deref())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn delete_line(id: String, line_id: String, state: State<'_, AppState>) -> Result<bool, String> {
+    let mut guard = state.store.lock().map_err(|_| "会议库被占用".to_string())?;
+    guard
+        .delete_line(&id, &line_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn set_user_notes(id: String, notes: String, state: State<'_, AppState>) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "会议库被占用".to_string())?;
+    guard
+        .set_user_notes(&id, &notes)
+        .map_err(|error| error.to_string())
+}
+
+/// 记录页改过逐字稿或个人笔记后，用当前内容重新生成一次纪要。
+#[tauri::command]
+fn regenerate_notes(
+    id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let session = {
+        let guard = state.store.lock().map_err(|_| "会议库被占用".to_string())?;
+        guard
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| "找不到这场会议".to_string())?
+    };
+    if session.lines.is_empty() {
+        return Err("还没有逐字稿".into());
+    }
+    if notes_setup(&state).is_none() {
+        return Err("AI 服务未配置，无法生成纪要".into());
+    }
+    spawn_notes(&app, &state, session);
+    Ok(())
 }
 
 #[tauri::command]
@@ -3791,6 +3860,10 @@ pub fn run() {
             set_session_archived,
             search_sessions,
             toggle_line_star,
+            update_line_text,
+            delete_line,
+            set_user_notes,
+            regenerate_notes,
             rename_speaker,
             session_voices,
             set_session_template,
@@ -3854,8 +3927,25 @@ pub fn run() {
             open_data_dir,
             create_demo_session,
         ])
-        .run(tauri::generate_context!())
-        .expect("运行会译失败");
+        .build(tauri::generate_context!())
+        .expect("构建会译失败")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                // Cmd+Q 与托盘退出都走这里：还在开会就先正常收尾，别丢最后几秒和录音。
+                if let Some(state) = app.try_state::<AppState>() {
+                    let running = state
+                        .meeting
+                        .lock()
+                        .map(|guard| guard.is_some())
+                        .unwrap_or(false);
+                    if running {
+                        if let Err(error) = stop_meeting(app.clone(), state) {
+                            eprintln!("quit stop: {error}");
+                        }
+                    }
+                }
+            }
+        });
 }
 
 #[cfg(test)]

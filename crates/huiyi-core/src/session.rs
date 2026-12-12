@@ -828,6 +828,75 @@ impl SessionStore {
         Ok(Some(next))
     }
 
+    /// 改写一行的原文与译文；原文留空视为无效，返回 false。
+    ///
+    /// 手改之后词库纠正记录不再成立，`fixes` 一并清掉，避免界面继续显示「已纠正」。
+    /// `dst` 为 None 或空白都表示这一行没有译文。
+    pub fn update_line_text(
+        &mut self,
+        session_id: &str,
+        line_id: &str,
+        src: &str,
+        dst: Option<&str>,
+    ) -> Result<bool> {
+        let src = src.trim();
+        if src.is_empty() {
+            return Ok(false);
+        }
+        let snapshot = {
+            let Some(session) = self.sessions.iter_mut().find(|item| item.id == session_id) else {
+                return Ok(false);
+            };
+            let Some(line) = session.lines.iter_mut().find(|line| line.id == line_id) else {
+                return Ok(false);
+            };
+            line.src = src.to_string();
+            line.dst = dst
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(str::to_string);
+            line.fixes = None;
+            session.clone()
+        };
+        self.save(&snapshot)?;
+        Ok(true)
+    }
+
+    /// 删掉一行识别结果；找不到会议或句子时返回 false。
+    pub fn delete_line(&mut self, session_id: &str, line_id: &str) -> Result<bool> {
+        let snapshot = {
+            let Some(session) = self.sessions.iter_mut().find(|item| item.id == session_id) else {
+                return Ok(false);
+            };
+            let before = session.lines.len();
+            session.lines.retain(|line| line.id != line_id);
+            if session.lines.len() == before {
+                return Ok(false);
+            }
+            session.clone()
+        };
+        self.save(&snapshot)?;
+        Ok(true)
+    }
+
+    /// 保存用户自己的笔记；空白等于清空。
+    pub fn set_user_notes(&mut self, session_id: &str, notes: &str) -> Result<()> {
+        let notes = notes.trim();
+        let snapshot = {
+            let Some(session) = self.sessions.iter_mut().find(|item| item.id == session_id) else {
+                return Err(crate::error::CoreError::Message("找不到这场会议".into()));
+            };
+            session.user_notes = if notes.is_empty() {
+                None
+            } else {
+                Some(notes.to_string())
+            };
+            session.clone()
+        };
+        self.save(&snapshot)?;
+        Ok(())
+    }
+
     /// 给某个声音改名；`voice` 是逐字稿里的 `voice` 编号。
     pub fn rename_speaker(&mut self, session_id: &str, voice: i32, name: &str) -> Result<()> {
         let name = name.trim();
@@ -853,6 +922,19 @@ impl SessionStore {
                 return Err(crate::error::CoreError::Message("找不到这场会议".into()));
             };
             session.template_id = Some(template_id.to_string());
+            session.clone()
+        };
+        self.save(&snapshot)?;
+        Ok(())
+    }
+
+    /// 崩溃恢复：把残留录音归档后补上「有录音」标记。
+    pub fn set_has_audio(&mut self, session_id: &str, has_audio: bool) -> Result<()> {
+        let snapshot = {
+            let Some(session) = self.sessions.iter_mut().find(|item| item.id == session_id) else {
+                return Ok(());
+            };
+            session.has_audio = has_audio;
             session.clone()
         };
         self.save(&snapshot)?;
@@ -1135,6 +1217,70 @@ mod tests {
         assert!(reopened.delete_session(&session.id).unwrap());
         assert!(reopened.get(&session.id).is_none());
         assert!(!reopened.folder(&session.id).exists());
+    }
+
+    #[test]
+    fn editing_lines_deleting_and_user_notes_survive_a_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = SessionStore::open(dir.path()).unwrap();
+        let mut session = Session::new("20261208-130000-cccc", "评审", started());
+        session.lines = vec![
+            TranscriptLine {
+                id: "l1".into(),
+                t: 1.0,
+                src: "旧原文".into(),
+                dst: Some("old".into()),
+                fixes: Some(vec![LineFix {
+                    from: "旧".into(),
+                    to: "旧原文".into(),
+                }]),
+                ..TranscriptLine::default()
+            },
+            TranscriptLine {
+                id: "l2".into(),
+                t: 2.0,
+                src: "口误".into(),
+                ..TranscriptLine::default()
+            },
+        ];
+        store.save(&session).unwrap();
+        store.reload().unwrap();
+
+        assert!(store
+            .update_line_text(&session.id, "l1", " 新原文 ", Some(" new "))
+            .unwrap());
+        let line = &store.get(&session.id).unwrap().lines[0];
+        assert_eq!(line.src, "新原文");
+        assert_eq!(line.dst.as_deref(), Some("new"));
+        assert!(line.fixes.is_none(), "手改后要清掉过期的词库纠正");
+
+        // 译文留空等于没有译文。
+        assert!(store
+            .update_line_text(&session.id, "l1", "新原文", None)
+            .unwrap());
+        assert!(store.get(&session.id).unwrap().lines[0].dst.is_none());
+
+        // 原文不能留空；找不到的句子返回 false。
+        assert!(!store
+            .update_line_text(&session.id, "l1", "   ", None)
+            .unwrap());
+        assert!(!store
+            .update_line_text(&session.id, "missing", "x", None)
+            .unwrap());
+
+        assert!(store.delete_line(&session.id, "l2").unwrap());
+        assert_eq!(store.get(&session.id).unwrap().lines.len(), 1);
+        assert!(!store.delete_line(&session.id, "l2").unwrap());
+
+        store.set_user_notes(&session.id, " 重点看灰度风险 ").unwrap();
+        let reopened = SessionStore::open(dir.path()).unwrap();
+        assert_eq!(
+            reopened.get(&session.id).unwrap().user_notes.as_deref(),
+            Some("重点看灰度风险")
+        );
+
+        store.set_user_notes(&session.id, "   ").unwrap();
+        assert!(store.get(&session.id).unwrap().user_notes.is_none());
     }
 
     #[test]

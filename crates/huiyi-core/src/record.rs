@@ -8,7 +8,7 @@ use crate::audio::{AudioFrame, AudioSource};
 use crate::error::{CoreError, Result};
 use crate::log;
 use crate::session::{Session, SessionStore};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -451,6 +451,91 @@ pub fn discard(paths: &[PathBuf]) {
     }
 }
 
+/// 崩溃时 `WavWriter` 还没来得及把长度写回头部；按真实文件大小补上，录音才能播放。
+pub fn repair(path: &Path) -> Result<()> {
+    let len = fs::metadata(path)?.len();
+    if len < HEADER_BYTES as u64 {
+        return Ok(());
+    }
+    let size = (len - HEADER_BYTES as u64).min(u32::MAX as u64) as u32;
+    let mut file = OpenOptions::new().write(true).open(path)?;
+    file.seek(SeekFrom::Start(4))?;
+    file.write_all(&HEADER_BYTES.saturating_add(size).to_le_bytes())?;
+    file.seek(SeekFrom::Start(40))?;
+    file.write_all(&size.to_le_bytes())?;
+    file.flush()?;
+    Ok(())
+}
+
+/// 启动时恢复上次崩溃留下的会议录音。
+///
+/// 正常结束的会议会归档并删掉 `recordings` 里的临时文件；还有残留就说明进程在会议中途退了。
+/// 恢复只保一路录音（取文件更大的那路）：混音要整段读进内存，不适合放在启动路径上。
+/// 一句都没认出来的空会议和会后结束一样直接删掉。
+pub fn recover(sessions: &mut SessionStore, recordings: &Path) -> usize {
+    let ids: Vec<String> = sessions
+        .all()
+        .iter()
+        .map(|session| session.id.clone())
+        .collect();
+    let mut recovered = 0;
+    for id in ids {
+        let inputs: Vec<PathBuf> = [
+            recordings.join(format!("{id}.wav")),
+            recordings.join(format!("{id}-mic.wav")),
+        ]
+        .into_iter()
+        .filter(|path| path.is_file())
+        .collect();
+        if inputs.is_empty() {
+            continue;
+        }
+        let Some(session) = sessions.get(&id) else {
+            discard(&inputs);
+            continue;
+        };
+        if session.lines.is_empty() {
+            let _ = sessions.delete_session(&id);
+            discard(&inputs);
+            log::debug(format!("record: 清理中断的空会议 {id}"));
+            continue;
+        }
+        if find_audio(&sessions.folder(&id)).is_some() {
+            // 上次已经归档过，只是没来得及清理临时文件。
+            discard(&inputs);
+            continue;
+        }
+        for path in &inputs {
+            if let Err(error) = repair(path) {
+                log::debug(format!("record: 修复 WAV 失败 ({error})"));
+            }
+        }
+        let keep = inputs
+            .iter()
+            .max_by_key(|path| fs::metadata(path).map(|meta| meta.len()).unwrap_or(0))
+            .cloned()
+            .expect("inputs is not empty");
+        let target = sessions.folder(&id).join("audio.wav");
+        if let Some(parent) = target.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let moved = fs::rename(&keep, &target).or_else(|_| {
+            fs::copy(&keep, &target).map(|_| ()).and_then(|_| fs::remove_file(&keep))
+        });
+        match moved {
+            Ok(()) => {
+                if sessions.set_has_audio(&id, true).is_ok() {
+                    recovered += 1;
+                    log::debug(format!("record: 已恢复中断会议的录音 {id}"));
+                }
+            }
+            Err(error) => log::debug(format!("record: 恢复录音失败 ({error})")),
+        }
+        discard(&inputs);
+    }
+    recovered
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -589,5 +674,63 @@ mod tests {
         let file = std::fs::File::options().write(true).open(path).unwrap();
         let times = std::fs::FileTimes::new().set_modified(time);
         file.set_times(times).unwrap();
+    }
+
+    /// 崩溃时头部长度还是 0，但数据已经写进去了。
+    fn crashed_wav(path: &Path, samples: &[f32]) {
+        let mut bytes = wav_header(0, SAMPLE_RATE).to_vec();
+        for sample in samples {
+            let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn repair_restores_the_header_of_a_crashed_wav() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("crash.wav");
+        crashed_wav(&path, &tone(400, 0.25));
+
+        // 修之前长度是 0，读出来没有音频。
+        assert!(read_wav(&path).unwrap().0.is_empty());
+        repair(&path).unwrap();
+        let (samples, rate) = read_wav(&path).unwrap();
+        assert_eq!(rate, SAMPLE_RATE);
+        assert_eq!(samples.len(), 400);
+        assert!((samples[0] - 0.25).abs() < 1e-3);
+    }
+
+    #[test]
+    fn recover_archives_leftovers_and_drops_interrupted_empty_sessions() {
+        let dir = tempdir().unwrap();
+        let recordings = dir.path().join("recordings");
+        fs::create_dir_all(&recordings).unwrap();
+        let mut store = SessionStore::open(dir.path().join("Sessions")).unwrap();
+
+        let mut session = Session::new("live-one", "中断的周会", chrono::Utc::now());
+        session.lines.push(crate::session::TranscriptLine {
+            id: "l1".into(),
+            t: 3.0,
+            src: "这句话已经落盘".into(),
+            ..Default::default()
+        });
+        store.save(&session).unwrap();
+        crashed_wav(&recordings.join("live-one.wav"), &tone(800, 0.2));
+
+        let empty = Session::new("live-empty", "空会议", chrono::Utc::now());
+        store.save(&empty).unwrap();
+        crashed_wav(&recordings.join("live-empty.wav"), &tone(80, 0.2));
+        // save 只写盘，不往内存里的列表追加；模拟重启后重新打开会议库。
+        store.reload().unwrap();
+
+        assert_eq!(recover(&mut store, &recordings), 1);
+        let restored = store.get(&session.id).unwrap();
+        assert!(restored.has_audio);
+        let audio = find_audio(&store.folder(&session.id)).unwrap();
+        assert_eq!(read_wav(&audio).unwrap().0.len(), 800);
+        assert!(store.get("live-empty").is_none());
+        assert!(!store.folder("live-empty").exists());
+        assert_eq!(fs::read_dir(&recordings).unwrap().count(), 0);
     }
 }

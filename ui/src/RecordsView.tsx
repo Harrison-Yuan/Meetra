@@ -200,6 +200,45 @@ export function RecordsView({
     }
   };
 
+  const updateLine = async (lineId: string, src: string, dst: string | null) => {
+    if (!session) return;
+    try {
+      await api.updateLineText(session.id, lineId, src, dst);
+      onReloadSession();
+    } catch (reason) {
+      onError(String(reason));
+    }
+  };
+
+  const deleteLine = async (lineId: string) => {
+    if (!session) return;
+    try {
+      await api.deleteLine(session.id, lineId);
+      onReloadSession();
+    } catch (reason) {
+      onError(String(reason));
+    }
+  };
+
+  const saveUserNotes = async (notes: string) => {
+    if (!session) return;
+    try {
+      await api.setUserNotes(session.id, notes);
+      onReloadSession();
+    } catch (reason) {
+      onError(String(reason));
+    }
+  };
+
+  const regenerateNotes = async () => {
+    if (!session) return;
+    try {
+      await api.regenerateNotes(session.id);
+    } catch (reason) {
+      onError(String(reason));
+    }
+  };
+
   return (
     <div className="records">
       <header className="page-head">
@@ -382,6 +421,10 @@ export function RecordsView({
                 onSetTemplate={(templateId) => void setTemplate(templateId)}
                 onToggleStar={(line) => void toggleStar(line)}
                 onRenameVoice={(voice, name) => void renameVoice(voice, name)}
+                onUpdateLine={updateLine}
+                onDeleteLine={deleteLine}
+                onSaveUserNotes={saveUserNotes}
+                onRegenerateNotes={regenerateNotes}
               />
             )}
           </section>
@@ -411,6 +454,10 @@ function SessionDetail({
   onSetTemplate,
   onToggleStar,
   onRenameVoice,
+  onUpdateLine,
+  onDeleteLine,
+  onSaveUserNotes,
+  onRegenerateNotes,
 }: {
   session: Session;
   groups: SessionGroup[];
@@ -431,6 +478,10 @@ function SessionDetail({
   onSetTemplate: (templateId: string) => void;
   onToggleStar: (line: TranscriptLine) => void;
   onRenameVoice: (voice: number, name: string) => void;
+  onUpdateLine: (lineId: string, src: string, dst: string | null) => Promise<void>;
+  onDeleteLine: (lineId: string) => Promise<void>;
+  onSaveUserNotes: (notes: string) => Promise<void>;
+  onRegenerateNotes: () => Promise<void>;
 }) {
   const notes = session.notes;
   const conclusions = notes?.conclusions ?? [];
@@ -438,6 +489,66 @@ function SessionDetail({
   const terms = notes?.terms ?? [];
   const sections = notes?.sections ?? [];
   const [draftTemplate, setDraftTemplate] = useState("");
+  const [editing, setEditing] = useState<{
+    id: string;
+    src: string;
+    dst: string;
+  } | null>(null);
+  const [confirmLine, setConfirmLine] = useState<string | null>(null);
+  const [notesDraft, setNotesDraft] = useState(session.userNotes ?? "");
+  const [savingNotes, setSavingNotes] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+
+  // 切换会议或后台重新载入后，草稿跟着最新内容走。
+  useEffect(() => {
+    setEditing(null);
+    setConfirmLine(null);
+    setNotesDraft(session.userNotes ?? "");
+  }, [session.id, session.userNotes]);
+
+  const saveLine = async () => {
+    if (!editing) return;
+    const src = editing.src.trim();
+    if (!src) return;
+    const dst = editing.dst.trim();
+    await onUpdateLine(editing.id, src, dst || null);
+    setEditing(null);
+  };
+
+  const removeLine = async (lineId: string) => {
+    if (confirmLine !== lineId) {
+      setConfirmLine(lineId);
+      window.setTimeout(
+        () => setConfirmLine((current) => (current === lineId ? null : current)),
+        3000,
+      );
+      return;
+    }
+    await onDeleteLine(lineId);
+    setConfirmLine(null);
+    setEditing(null);
+  };
+
+  const saveNotes = async () => {
+    setSavingNotes(true);
+    try {
+      await onSaveUserNotes(notesDraft);
+    } finally {
+      setSavingNotes(false);
+    }
+  };
+
+  const regenerate = async () => {
+    setRegenerating(true);
+    try {
+      await onRegenerateNotes();
+    } finally {
+      window.setTimeout(() => setRegenerating(false), 3000);
+    }
+  };
+
+  const notesSaved =
+    notesDraft.trim() === (session.userNotes ?? "").trim();
 
   return (
     <div className="detail-scroll">
@@ -553,6 +664,42 @@ function SessionDetail({
           </div>
         </article>
       )}
+
+      <article className="notes-card">
+        <div className="notes-head">
+          <h3>我的笔记</h3>
+          <span className="muted">会和星标句一起写进纪要</span>
+        </div>
+        <textarea
+          className="user-notes"
+          value={notesDraft}
+          onChange={(event) => setNotesDraft(event.target.value)}
+          placeholder="会上随手记的重点；保存后可以重新生成纪要。"
+          rows={3}
+          spellCheck={false}
+        />
+        <div className="button-row notes-actions">
+          <button
+            className="primary"
+            onClick={() => void saveNotes()}
+            disabled={savingNotes || notesSaved}
+          >
+            {savingNotes ? "保存中…" : "保存笔记"}
+          </button>
+          <button
+            className="ghost"
+            onClick={() => void regenerate()}
+            disabled={regenerating || session.lines.length === 0}
+            title={
+              session.lines.length === 0
+                ? "这场会议还没有逐字稿"
+                : "把星标句、我的笔记和逐字稿重新交给 AI"
+            }
+          >
+            {regenerating ? "正在生成…" : "重新生成纪要"}
+          </button>
+        </div>
+      </article>
 
       {notes ? (
         <article className="notes-card">
@@ -690,35 +837,107 @@ function SessionDetail({
                     >
                       {line.starred ? "★" : "☆"}
                     </button>
+                    <button
+                      className="line-star"
+                      title="编辑这一句"
+                      onClick={() => {
+                        setEditing({
+                          id: line.id,
+                          src: line.src,
+                          dst: line.dst ?? "",
+                        });
+                        setConfirmLine(null);
+                      }}
+                    >
+                      ✎
+                    </button>
                   </div>
-                  <div className="line-text">
-                    <p className="src">{line.src}</p>
-                    {line.dst && <p className="dst">{line.dst}</p>}
-                    {line.fixes && line.fixes.length > 0 && (
-                      <span className="pill indigo">词库已纠正</span>
-                    )}
-                    {active && playback && (
-                      <div className="line-progress">
-                        <span className="track">
-                          <span
-                            className="fill"
-                            style={{ width: `${percent}%` }}
-                          />
-                        </span>
-                        <span className="clock">
-                          {formatClock(playback.positionSeconds)} /{" "}
-                          {formatClock(playback.durationSeconds)}
-                        </span>
+                  {editing?.id === line.id ? (
+                    <div className="line-editor">
+                      <textarea
+                        className="line-edit-src"
+                        value={editing.src}
+                        rows={2}
+                        autoFocus
+                        spellCheck={false}
+                        onChange={(event) =>
+                          setEditing({ ...editing, src: event.target.value })
+                        }
+                        onKeyDown={(event) => {
+                          if (event.key === "Escape") setEditing(null);
+                          if (
+                            event.key === "Enter" &&
+                            (event.metaKey || event.ctrlKey)
+                          ) {
+                            event.preventDefault();
+                            void saveLine();
+                          }
+                        }}
+                      />
+                      <textarea
+                        className="line-edit-dst"
+                        value={editing.dst}
+                        rows={2}
+                        placeholder="译文（留空则不显示）"
+                        spellCheck={false}
+                        onChange={(event) =>
+                          setEditing({ ...editing, dst: event.target.value })
+                        }
+                      />
+                      <div className="button-row">
                         <button
-                          className="line-stop"
-                          title="停止播放"
-                          onClick={onStopPlay}
+                          className="primary"
+                          onClick={() => void saveLine()}
+                          disabled={!editing.src.trim()}
                         >
-                          ■
+                          保存
+                        </button>
+                        <button
+                          className="ghost"
+                          onClick={() => setEditing(null)}
+                        >
+                          取消
+                        </button>
+                        <button
+                          className={`ghost ${
+                            confirmLine === line.id ? "danger" : ""
+                          }`}
+                          onClick={() => void removeLine(line.id)}
+                        >
+                          {confirmLine === line.id ? "确认删除" : "删除这句"}
                         </button>
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  ) : (
+                    <div className="line-text">
+                      <p className="src">{line.src}</p>
+                      {line.dst && <p className="dst">{line.dst}</p>}
+                      {line.fixes && line.fixes.length > 0 && (
+                        <span className="pill indigo">词库已纠正</span>
+                      )}
+                      {active && playback && (
+                        <div className="line-progress">
+                          <span className="track">
+                            <span
+                              className="fill"
+                              style={{ width: `${percent}%` }}
+                            />
+                          </span>
+                          <span className="clock">
+                            {formatClock(playback.positionSeconds)} /{" "}
+                            {formatClock(playback.durationSeconds)}
+                          </span>
+                          <button
+                            className="line-stop"
+                            title="停止播放"
+                            onClick={onStopPlay}
+                          >
+                            ■
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </li>
               );
             })}
