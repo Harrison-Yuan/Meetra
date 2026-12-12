@@ -1,0 +1,24 @@
+会译 Meetra
+===========
+
+Copyright 2026 the 会译 Meetra contributors.
+
+This project is a Rust + Tauri rewrite of 会译 (HuiYi):
+https://github.com/LingyiChen-AI/huiyi
+Copyright the HuiYi contributors, licensed under the Apache License, Version 2.0.
+
+Parts of this software are ported from Cicada (知了), https://github.com/wquguru/cicada,
+licensed under the Apache License, Version 2.0. Ported logic (rewritten in Rust): the Ling client
+conventions, meeting notes prompt and parser, heard-text cleanup and joining, meeting-end
+detection, translation chain, speaker clustering and labelling rules, speaker name guessing, and
+the session record format. The user interface and the Rust implementation are this project's own
+work. "Cicada" and "知了" are names of that project; this software is not affiliated with it.
+
+Third-party components and models, downloaded or referenced, not bundled in source:
+- sherpa-onnx (k2-fsa), Apache-2.0
+- SenseVoice small model (FunAudioLLM), via sherpa-onnx model releases
+- Whisper base / small models (OpenAI, MIT), via sherpa-onnx model releases
+- Silero VAD, MIT
+- 3D-Speaker CAM++ speaker model (zh-cn, 16k common), Apache-2.0, via sherpa-onnx model releases
+- pyannote 3.0 segmentation model, via sherpa-onnx model releases; see the upstream model card for its terms
+- Tauri, React and other Rust / npm dependencies keep their own licenses; see Cargo.lock and package-lock.json for the full dependency list.
