@@ -1,16 +1,9 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
+import { fill, useI18n } from "./i18n";
 import { ModelDownloadRow } from "./ModelDownloadRow";
 import type { AppSettings, MediaPermissionStatus } from "./types";
-
-const MIC_LABELS: Record<string, string> = {
-  authorized: "已授权",
-  denied: "已拒绝",
-  restricted: "受限",
-  "not-determined": "未询问",
-  unknown: "未知",
-};
 
 const PANE_MICROPHONE = "com.apple.preference.security?Privacy_Microphone";
 const PANE_SCREEN_RECORDING = "com.apple.preference.security?Privacy_ScreenCapture";
@@ -38,6 +31,7 @@ export function SetupView({
   onCancelModelDownload,
   onFinish,
 }: Props) {
+  const { t } = useI18n();
   const [permissions, setPermissions] = useState<MediaPermissionStatus | null>(
     null,
   );
@@ -87,9 +81,7 @@ export function SetupView({
     try {
       const granted = await api.requestScreenPermission();
       setNote(
-        granted
-          ? "屏幕录制已授权"
-          : "请在弹出的系统提示里点「打开系统设置」，勾选会译后重试",
+        granted ? t.setup.screenGranted : t.setup.screenDenied,
       );
       await refresh();
     } catch (reason) {
@@ -103,13 +95,11 @@ export function SetupView({
     try {
       await api.startMic();
       await api.stopMic();
-      setNote(
-        "已请求麦克风授权；如果没看到弹框，请到「系统设置 → 隐私与安全性 → 麦克风」里勾选会译",
-      );
+      setNote(t.setup.micRequested);
       await refresh();
     } catch (reason) {
       await refresh();
-      setNote(`麦克风没授权：${String(reason)}`);
+      setNote(fill(t.setup.micDenied, { error: String(reason) }));
     }
   };
 
@@ -117,14 +107,21 @@ export function SetupView({
   const screenOk = permissions?.screenRecording ?? false;
   // 只有 macOS 有「屏幕录制」授权与系统声音采集，其它平台不显示这一项，免得像是没授权。
   const isMac = platform === "macOS";
+  const micLabels: Record<string, string> = {
+    authorized: t.setup.statusAuthorized,
+    denied: t.setup.statusDenied,
+    restricted: t.setup.statusRestricted,
+    "not-determined": t.setup.statusNotDetermined,
+    unknown: t.setup.statusUnknown,
+  };
   const micLabel = permissions
-    ? (MIC_LABELS[permissions.microphone] ?? permissions.microphone)
-    : "检测中…";
+    ? (micLabels[permissions.microphone] ?? permissions.microphone)
+    : t.common.detecting;
   const screenLabel = permissions
     ? screenOk
-      ? "已授权"
-      : "未授权"
-    : "检测中…";
+      ? t.setup.screenAuthorized
+      : t.setup.screenDeniedShort
+    : t.common.detecting;
 
   return (
     <div className="setup">
@@ -132,28 +129,26 @@ export function SetupView({
       <header className="setup-head">
         <img className="setup-mark" src="/meetra.svg" alt="Meetra" />
         <div>
-          <h1>欢迎使用会译</h1>
-          <p className="muted">
-            授权、下载识别模型，就能开始记录。识别在本机完成，音频不会离开这台电脑；
-            字幕翻译默认开启，只把文字发给翻译服务，可在实时面板随时关掉。
-          </p>
+          <h1>{t.setup.welcome}</h1>
+          <p className="muted">{t.setup.body}</p>
         </div>
       </header>
 
       <div className="setup-steps">
         <section className="card setup-card">
           <h2>
-            <span className="setup-index">1</span>授权
+            <span className="setup-index">1</span>
+            {t.setup.step1}
           </h2>
           <div className="status-row">
-            <span>麦克风（听自己说话）</span>
+            <span>{t.setup.micForSelf}</span>
             <span className={`pill ${micOk ? "green" : "warn"}`}>
               {micLabel}
             </span>
           </div>
           {isMac && (
             <div className="status-row">
-              <span>屏幕与系统录音（听电脑里的声音）</span>
+              <span>{t.setup.screenForSystem}</span>
               <span className={`pill ${screenOk ? "green" : "warn"}`}>
                 {screenLabel}
               </span>
@@ -162,7 +157,7 @@ export function SetupView({
           <div className="button-row">
             {!micOk && (
               <button className="primary" onClick={() => void requestMic()}>
-                请求麦克风授权
+                {t.setup.requestMic}
               </button>
             )}
             {isMac && !screenOk && (
@@ -170,25 +165,25 @@ export function SetupView({
                 className={micOk ? "primary" : "ghost"}
                 onClick={() => void requestScreen()}
               >
-                请求屏幕录制授权
+                {t.setup.requestScreen}
               </button>
             )}
             <button
               className="ghost"
               onClick={() => openPane(PANE_MICROPHONE)}
             >
-              打开麦克风设置
+              {t.setup.openMicSettings}
             </button>
             {isMac && (
               <button
                 className="ghost"
                 onClick={() => openPane(PANE_SCREEN_RECORDING)}
               >
-                打开屏幕录制设置
+                {t.setup.openScreenSettings}
               </button>
             )}
             <button className="ghost" onClick={() => void refresh()}>
-              重新检测
+              {t.setup.redetect}
             </button>
           </div>
           {permissions && permissions.guidance.length > 0 && (
@@ -200,20 +195,17 @@ export function SetupView({
           )}
           {!micOk && (
             <p className="hint">
-              {isMac
-                ? "麦克风没授权也能听电脑里的声音，只是听不到自己说话。"
-                : "当前平台只能录麦克风，暂时听不到电脑里的声音。"}
+              {isMac ? t.setup.micHintMac : t.setup.micHintOther}
             </p>
           )}
         </section>
 
         <section className="card setup-card">
           <h2>
-            <span className="setup-index">2</span>下载识别模型（可稍后）
+            <span className="setup-index">2</span>
+            {t.setup.step2}
           </h2>
-          <p className="muted">
-            逐字稿在本机识别，首次使用需要下载一次（约 240 MB），之后开会不用联网；现在不下载也能先进入。
-          </p>
+          <p className="muted">{t.setup.modelBody}</p>
           <ModelDownloadRow
             model={settings.asrModel}
             downloading={modelDownload?.model === settings.asrModel}
@@ -229,17 +221,13 @@ export function SetupView({
 
       <footer className="setup-foot">
         {note && <p className="hint">{note}</p>}
-        <p className="hint">
-          AI 纪要与同传可以稍后在「设置」里配置，不影响现在开始使用。
-        </p>
+        <p className="hint">{t.setup.aiLater}</p>
         {!modelReady && (
-          <p className="hint">
-            进入后可以在实时面板里继续下载识别模型，下载完再开会议即可。
-          </p>
+          <p className="hint">{t.setup.continueDownload}</p>
         )}
         <div className="button-row centered">
           <button className="primary" onClick={onFinish}>
-            {modelReady ? "开始使用" : "先进入，稍后下载"}
+            {modelReady ? t.setup.start : t.setup.enterAnyway}
           </button>
         </div>
       </footer>

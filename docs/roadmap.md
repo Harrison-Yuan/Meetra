@@ -988,6 +988,18 @@ M11a 能换目录，但换得不放心：外置盘拔掉后静默退回临时目
 
 ---
 
+## 界面语言与 README 多语言（2026-12-13）
+
+- [x] 桌面端接入轻量 i18n：`ui/src/i18n` 提供 zh / en / ja / ko / ru 五份字典，`I18nProvider` + `useI18n` 统一取值，占位符用 `{name}` 填充
+- [x] 设置 →「常规 → 界面语言」：跟随系统 / 简体中文 / English / 日本語 / 한국어 / Русский，写入 `settings.uiLanguage`，切换立即生效并记住选择
+- [x] 主窗口、悬浮字幕、会议记录、待办、设置、首次引导的用户可见文案全部接入；日期、时长与发言人标签按当前语言格式化
+- [x] README 增加语言切换：`README.md` / `README.en.md` / `README.ja.md` / `README.ko.md` / `README.ru.md`
+- 未做：托盘菜单、系统权限引导、快捷键提示等 Rust 侧原生文案仍为中文，后续可把 locale 下发到平台层
+- 未验证：五个语言的真机逐页走查、长文案（日/俄）在窄窗口下的换行与截断
+- 验证：`npm --prefix ui run build`（tsc + vite）通过
+
+---
+
 ## 建议的第一个 PR ✅
 
 - [x] `huiyi-core::models` + `huiyi-core::asr`

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CalendarDays, Check, ListTodo, RefreshCw } from "lucide-react";
 import { api } from "./api";
 import { formatDate } from "./format";
+import { fill, useI18n } from "./i18n";
 import type { TodoEntry } from "./types";
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export function TodoView({ onError, onMessage, onOpenSession }: Props) {
+  const { lang, t } = useI18n();
   const [todos, setTodos] = useState<TodoEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [onlyOpen, setOnlyOpen] = useState(true);
@@ -52,7 +54,7 @@ export function TodoView({ onError, onMessage, onOpenSession }: Props) {
     try {
       const result = await api.exportTodos();
       setExported(result.path);
-      onMessage("待办已导出到下载文件夹");
+      onMessage(t.todos.exported);
     } catch (reason) {
       onError(String(reason));
     }
@@ -67,23 +69,30 @@ export function TodoView({ onError, onMessage, onOpenSession }: Props) {
         <div>
           <h1>
             <ListTodo size={20} />
-            待办中心
+            {t.todos.title}
           </h1>
           <p className="muted">
             {todos.length > 0
-              ? `${openCount} 条待办未完成，共 ${todos.length} 条`
-              : "会议纪要里的待办会汇总到这里"}
+              ? fill(t.todos.summary, {
+                  open: openCount,
+                  total: todos.length,
+                })
+              : t.todos.emptySummary}
           </p>
         </div>
         <div className="head-actions">
-          <div className="segmented" role="tablist" aria-label="筛选待办">
+          <div
+            className="segmented"
+            role="tablist"
+            aria-label={t.todos.filterLabel}
+          >
             <button
               className={onlyOpen ? "active" : ""}
               role="tab"
               aria-selected={onlyOpen}
               onClick={() => setOnlyOpen(true)}
             >
-              未完成
+              {t.todos.open}
             </button>
             <button
               className={!onlyOpen ? "active" : ""}
@@ -91,16 +100,16 @@ export function TodoView({ onError, onMessage, onOpenSession }: Props) {
               aria-selected={!onlyOpen}
               onClick={() => setOnlyOpen(false)}
             >
-              全部
+              {t.todos.all}
             </button>
           </div>
           <button className="ghost" onClick={() => void load()} disabled={loading}>
             <RefreshCw size={14} />
-            刷新
+            {t.common.refresh}
           </button>
           <button className="primary" onClick={() => void exportIcs()} disabled={openCount === 0}>
             <CalendarDays size={14} />
-            导出日历
+            {t.todos.exportCalendar}
           </button>
         </div>
       </header>
@@ -114,7 +123,7 @@ export function TodoView({ onError, onMessage, onOpenSession }: Props) {
               api.revealPath(exported).catch((reason) => onError(String(reason)))
             }
           >
-            在访达中显示
+            {t.todos.revealFinder}
           </button>
         </div>
       )}
@@ -124,11 +133,11 @@ export function TodoView({ onError, onMessage, onOpenSession }: Props) {
           <div className="empty-mark">
             <Check size={22} />
           </div>
-          <h2>{todos.length === 0 ? "还没有待办" : "都完成了"}</h2>
+          <h2>
+            {todos.length === 0 ? t.todos.emptyTitle : t.todos.allDone}
+          </h2>
           <p className="muted">
-            {todos.length === 0
-              ? "生成会议纪要后，里面的待办会自动汇总到这里，可以勾选完成。"
-              : "取消勾选可以恢复已完成的待办。"}
+            {todos.length === 0 ? t.todos.emptyBody : t.todos.allDoneBody}
           </p>
         </section>
       ) : (
@@ -141,7 +150,7 @@ export function TodoView({ onError, onMessage, onOpenSession }: Props) {
               <button
                 className={`todo-toggle ${entry.done ? "on" : ""}`}
                 onClick={() => void toggle(entry)}
-                title={entry.done ? "标记为未完成" : "标记为完成"}
+                title={entry.done ? t.todos.markOpen : t.todos.markDone}
               >
                 {entry.done ? <Check size={12} strokeWidth={3} /> : ""}
               </button>
@@ -149,13 +158,17 @@ export function TodoView({ onError, onMessage, onOpenSession }: Props) {
                 <p className="todo-text">{entry.text}</p>
                 <div className="todo-meta">
                   {entry.owner && <span className="pill">{entry.owner}</span>}
-                  {entry.due && <span className="pill warn">截止 {entry.due}</span>}
+                  {entry.due && (
+                    <span className="pill warn">
+                      {fill(t.todos.due, { due: entry.due })}
+                    </span>
+                  )}
                   <button
                     className="link-button"
                     onClick={() => onOpenSession(entry.sessionId)}
-                    title="打开这场会议"
+                    title={t.todos.openSession}
                   >
-                    {entry.sessionTitle} · {formatDate(entry.startedAt)}
+                    {entry.sessionTitle} · {formatDate(entry.startedAt, lang)}
                   </button>
                 </div>
               </div>

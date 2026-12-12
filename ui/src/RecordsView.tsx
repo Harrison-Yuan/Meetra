@@ -17,6 +17,7 @@ import {
   formatDuration,
   speakerLabel,
 } from "./format";
+import { fill, useI18n } from "./i18n";
 import type {
   ActivePlayback,
   NoteTemplate,
@@ -77,6 +78,7 @@ export function RecordsView({
   onStopPlay,
   onError,
 }: Props) {
+  const { lang, t } = useI18n();
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<SessionSummary[] | null>(null);
   const [filter, setFilter] = useState<Filter>({ kind: "active" });
@@ -256,32 +258,32 @@ export function RecordsView({
         <div>
           <h1>
             <NotebookText size={20} />
-            会议记录
+            {t.records.title}
           </h1>
           <p className="muted">
             {sessions.length > 0
-              ? `本机共 ${sessions.length} 场会议 · 把音频/视频拖进窗口也能导入`
-              : "本机还没有会议 · 把音频/视频拖进窗口就能导入"}
+              ? fill(t.records.subtitleCount, { count: sessions.length })
+              : t.records.subtitleEmpty}
           </p>
         </div>
         <div className="head-actions">
           <button className="ghost" onClick={onRefresh} disabled={loading}>
             <RefreshCw size={14} />
-            刷新
+            {t.common.refresh}
           </button>
           {importing ? (
             <button className="ghost" onClick={onCancelImport}>
-              取消导入
+              {t.records.cancelImport}
             </button>
           ) : (
             <button className="ghost" onClick={onImport}>
               <Upload size={14} />
-              导入音视频
+              {t.records.importMedia}
             </button>
           )}
           <button className="primary" onClick={onCreateDemo} disabled={loading}>
             <Sparkles size={14} />
-            导入示例会议
+            {t.records.importDemo}
           </button>
         </div>
       </header>
@@ -289,24 +291,22 @@ export function RecordsView({
       {sessions.length === 0 ? (
         <section className="empty-card">
           <div className="empty-mark">译</div>
-          <h2>记录会出现在这里</h2>
-          <p className="muted">
-            会译把每场会议存成一个文件夹，里面有逐字稿、纪要和本地录音。把音频或视频拖进窗口就能导入，也可以先用示例会议看看界面。
-          </p>
+          <h2>{t.records.emptyTitle}</h2>
+          <p className="muted">{t.records.emptyBody}</p>
           <div className="button-row centered">
             {importing ? (
               <button className="ghost" onClick={onCancelImport}>
-                取消导入
+                {t.records.cancelImport}
               </button>
             ) : (
               <button className="primary" onClick={onImport}>
                 <Upload size={14} />
-                导入音视频
+                {t.records.importMedia}
               </button>
             )}
             <button className="ghost" onClick={onCreateDemo}>
               <Sparkles size={14} />
-              创建一场示例会议
+              {t.records.createDemo}
             </button>
           </div>
         </section>
@@ -317,7 +317,7 @@ export function RecordsView({
               className="search-input"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索标题、逐字稿、纪要"
+              placeholder={t.records.searchPlaceholder}
               spellCheck={false}
             />
 
@@ -326,7 +326,7 @@ export function RecordsView({
                 className={`chip ${filter.kind === "active" ? "on" : ""}`}
                 onClick={() => setFilter({ kind: "active" })}
               >
-                全部
+                {t.records.all}
               </button>
               {groups.map((group) => (
                 <button
@@ -345,13 +345,13 @@ export function RecordsView({
                 className={`chip ${filter.kind === "archived" ? "on" : ""}`}
                 onClick={() => setFilter({ kind: "archived" })}
               >
-                已归档
+                {t.records.archived}
               </button>
               <button
                 className="chip add"
                 onClick={() => setAddingGroup((open) => !open)}
               >
-                + 分组
+                {t.records.addGroup}
               </button>
             </div>
 
@@ -364,7 +364,7 @@ export function RecordsView({
                     if (event.key === "Enter") void createGroup();
                     if (event.key === "Escape") setAddingGroup(false);
                   }}
-                  placeholder="分组名，回车创建"
+                  placeholder={t.records.groupPlaceholder}
                   autoFocus
                 />
               </div>
@@ -372,7 +372,7 @@ export function RecordsView({
 
             {visible.length === 0 ? (
               <p className="muted list-empty">
-                {matches ? "没有匹配的会议" : "这里还没有会议"}
+                {matches ? t.records.noMatches : t.records.noSessions}
               </p>
             ) : (
               visible.map((item) => (
@@ -383,11 +383,13 @@ export function RecordsView({
                 >
                   <span className="session-title">{item.displayTitle}</span>
                   <span className="session-meta">
-                    {formatDate(item.startedAt)} ·{" "}
-                    {formatDuration(item.durationSeconds)}
+                    {formatDate(item.startedAt, lang)} ·{" "}
+                    {formatDuration(item.durationSeconds, lang)}
                   </span>
                   <span className="session-badges">
-                    <span className="pill">{item.lineCount} 句</span>
+                    <span className="pill">
+                      {fill(t.common.lines, { count: item.lineCount })}
+                    </span>
                     {item.starredCount > 0 && (
                       <span className="pill warn">
                         <Star size={10} fill="currentColor" />
@@ -395,16 +397,18 @@ export function RecordsView({
                       </span>
                     )}
                     {item.hasNotes && (
-                      <span className="pill indigo">有纪要</span>
+                      <span className="pill indigo">{t.records.hasNotes}</span>
                     )}
                     {item.hasAudio && (
-                      <span className="pill green">有录音</span>
+                      <span className="pill green">{t.records.hasAudio}</span>
                     )}
-                    {item.archived && <span className="pill">已归档</span>}
+                    {item.archived && (
+                      <span className="pill">{t.records.archived}</span>
+                    )}
                     {item.groupId && (
                       <span className="pill">
                         {groups.find((group) => group.id === item.groupId)
-                          ?.name ?? "分组"}
+                          ?.name ?? t.records.group}
                       </span>
                     )}
                   </span>
@@ -417,7 +421,7 @@ export function RecordsView({
             {!session ? (
               <div className="detail-placeholder">
                 <p className="muted">
-                  {loading ? "正在读取…" : "选择左边的一场会议"}
+                  {loading ? t.common.reading : t.records.selectSession}
                 </p>
               </div>
             ) : (
@@ -505,6 +509,7 @@ function SessionDetail({
   onSaveUserNotes: (notes: string) => Promise<void>;
   onRegenerateNotes: () => Promise<void>;
 }) {
+  const { lang, t } = useI18n();
   const notes = session.notes;
   const conclusions = notes?.conclusions ?? [];
   const todos = notes?.todos ?? [];
@@ -578,13 +583,17 @@ function SessionDetail({
         <div>
           <h2>{session.title}</h2>
           <p className="muted">
-            {formatDate(session.startedAt)}
-            {session.endedAt ? ` – ${formatDate(session.endedAt)}` : ""}
+            {formatDate(session.startedAt, lang)}
+            {session.endedAt ? ` – ${formatDate(session.endedAt, lang)}` : ""}
           </p>
         </div>
         <div className="detail-stats">
-          <span className="pill">{session.lines.length} 句</span>
-          {session.hasAudio && <span className="pill green">本地录音</span>}
+          <span className="pill">
+            {fill(t.common.lines, { count: session.lines.length })}
+          </span>
+          {session.hasAudio && (
+            <span className="pill green">{t.records.localAudio}</span>
+          )}
         </div>
       </header>
 
@@ -592,9 +601,9 @@ function SessionDetail({
         <select
           value={groupId ?? ""}
           onChange={(event) => onMoveGroup(event.target.value)}
-          title="移动到分组"
+          title={t.records.moveToGroup}
         >
-          <option value="">未分组</option>
+          <option value="">{t.records.ungrouped}</option>
           {groups.map((group) => (
             <option key={group.id} value={group.id}>
               {group.name}
@@ -608,10 +617,10 @@ function SessionDetail({
             setDraftTemplate(event.target.value);
             onSetTemplate(event.target.value);
           }}
-          title="这场会议用的纪要模板"
+          title={t.records.templateTitle}
         >
           <option value="" disabled>
-            选择纪要模板
+            {t.records.chooseTemplate}
           </option>
           {templates.map((template) => (
             <option key={template.id} value={template.id}>
@@ -623,28 +632,28 @@ function SessionDetail({
         </select>
 
         <button className="ghost small" onClick={onArchive}>
-          {archived ? "恢复" : "归档"}
+          {archived ? t.records.restore : t.records.archive}
         </button>
         <button
           className={`ghost small ${confirmDelete ? "danger" : ""}`}
           onClick={onDelete}
         >
-          {confirmDelete ? "再点一次永久删除" : "删除"}
+          {confirmDelete ? t.records.permanentDelete : t.common.delete}
         </button>
       </div>
 
       <div className="export-row">
         <button className="ghost small" onClick={() => onExport("md")}>
-          导出 Markdown
+          {t.result.exportMarkdown}
         </button>
         <button className="ghost small" onClick={() => onExport("html")}>
-          分享页
+          {t.records.sharePage}
         </button>
         <button className="ghost small" onClick={() => onExport("txt")}>
-          纯文本
+          {t.records.plainText}
         </button>
         <button className="ghost small" onClick={() => onExport("srt")}>
-          双语字幕
+          {t.records.bilingualSubtitle}
         </button>
         <button className="ghost small" onClick={() => onExport("vtt")}>
           WebVTT
@@ -655,7 +664,7 @@ function SessionDetail({
         <div className="export-note">
           <span className="mono">{exportPath}</span>
           <button className="ghost small" onClick={() => onReveal(exportPath)}>
-            在访达中显示
+            {t.records.revealFinder}
           </button>
         </div>
       )}
@@ -663,22 +672,31 @@ function SessionDetail({
       {voices.length > 0 && (
         <article className="notes-card">
           <div className="notes-head">
-            <h3>发言人</h3>
-            <span className="muted">{voices.length} 个声音</span>
+            <h3>{t.records.speakers}</h3>
+            <span className="muted">
+              {fill(t.records.voiceCount, { count: voices.length })}
+            </span>
           </div>
           <div className="voice-list">
             {voices.map((voice) => (
               <div className="voice-row" key={voice.voice}>
                 <span className="speaker">
-                  {voice.number ? `发言人 ${voice.number}` : "未编号"}
+                  {voice.number
+                    ? fill(t.common.speakerN, { number: voice.number })
+                    : t.records.unnumbered}
                 </span>
                 <span className="muted">
-                  {voice.lines} 句
-                  {!voice.name && voice.guess ? ` · AI 猜：${voice.guess}` : ""}
+                  {fill(t.common.lines, { count: voice.lines })}
+                  {!voice.name && voice.guess
+                    ? ` · ${fill(t.records.aiGuess, { name: voice.guess })}`
+                    : ""}
                 </span>
                 <VoiceNameInput
                   value={voice.name}
-                  placeholder={voice.guess ?? `${voice.voice} 号声音`}
+                  placeholder={
+                    voice.guess ??
+                    fill(t.records.voiceNumber, { number: voice.voice })
+                  }
                   onSave={(name) => onRenameVoice(voice.voice, name)}
                 />
               </div>
@@ -689,14 +707,14 @@ function SessionDetail({
 
       <article className="notes-card">
         <div className="notes-head">
-          <h3>我的笔记</h3>
-          <span className="muted">会和星标句一起写进纪要</span>
+          <h3>{t.records.myNotes}</h3>
+          <span className="muted">{t.records.myNotesHint}</span>
         </div>
         <textarea
           className="user-notes"
           value={notesDraft}
           onChange={(event) => setNotesDraft(event.target.value)}
-          placeholder="会上随手记的重点；保存后可以重新生成纪要。"
+          placeholder={t.records.myNotesPlaceholder}
           rows={3}
           spellCheck={false}
         />
@@ -706,7 +724,7 @@ function SessionDetail({
             onClick={() => void saveNotes()}
             disabled={savingNotes || notesSaved}
           >
-            {savingNotes ? "保存中…" : "保存笔记"}
+            {savingNotes ? t.common.saving : t.records.saveNotes}
           </button>
           <button
             className="ghost"
@@ -714,11 +732,11 @@ function SessionDetail({
             disabled={regenerating || session.lines.length === 0}
             title={
               session.lines.length === 0
-                ? "这场会议还没有逐字稿"
-                : "把星标句、我的笔记和逐字稿重新交给 AI"
+                ? t.records.noTranscriptHint
+                : t.records.regenerateHint
             }
           >
-            {regenerating ? "正在生成…" : "重新生成纪要"}
+            {regenerating ? t.records.regenerating : t.records.regenerate}
           </button>
         </div>
       </article>
@@ -726,8 +744,10 @@ function SessionDetail({
       {notes ? (
         <article className="notes-card">
           <div className="notes-head">
-            <h3>{notes.title ?? "会议纪要"}</h3>
-            {notes.final && <span className="pill green">会后完整版</span>}
+            <h3>{notes.title ?? t.records.meetingNotes}</h3>
+            {notes.final && (
+              <span className="pill green">{t.records.finalVersion}</span>
+            )}
           </div>
           {notes.summary && <p className="summary">{notes.summary}</p>}
 
@@ -759,7 +779,7 @@ function SessionDetail({
 
           {conclusions.length > 0 && (
             <div className="notes-block">
-              <h4>已经定下的</h4>
+              <h4>{t.records.decisionsMade}</h4>
               <ul className="check-list">
                 {conclusions.map((item, index) => (
                   <li key={`c-${index}`}>
@@ -773,7 +793,7 @@ function SessionDetail({
 
           {todos.length > 0 && (
             <div className="notes-block">
-              <h4>待办事项</h4>
+              <h4>{t.records.actionItems}</h4>
               <ul className="todo-list">
                 {todos.map((item, index) => (
                   <li key={`t-${index}`} className={item.done ? "done" : ""}>
@@ -789,7 +809,7 @@ function SessionDetail({
 
           {terms.length > 0 && (
             <div className="notes-block">
-              <h4>术语</h4>
+              <h4>{t.notes.terms}</h4>
               <div className="term-row">
                 {terms.map((term) => (
                   <span className="term" key={term.name}>
@@ -803,20 +823,20 @@ function SessionDetail({
         </article>
       ) : (
         <article className="notes-card empty-note">
-          <h3>还没有纪要</h3>
-          <p className="muted">
-            这场会议只有逐字稿。在设置里配置 AI 服务后，结束会议会自动生成纪要。
-          </p>
+          <h3>{t.records.noNotesTitle}</h3>
+          <p className="muted">{t.records.noNotesBody}</p>
         </article>
       )}
 
       <article className="transcript-card">
         <div className="transcript-head">
-          <h3>逐字稿</h3>
-          <span className="muted">{session.lines.length} 句</span>
+          <h3>{t.records.transcript}</h3>
+          <span className="muted">
+            {fill(t.common.lines, { count: session.lines.length })}
+          </span>
         </div>
         {session.lines.length === 0 ? (
-          <p className="muted">这场会议还没有识别到语音。</p>
+          <p className="muted">{t.records.noSpeech}</p>
         ) : (
           <ol className="lines">
             {session.lines.map((line) => {
@@ -837,9 +857,9 @@ function SessionDetail({
                         title={
                           active
                             ? playback?.paused
-                              ? "继续播放"
-                              : "暂停播放"
-                            : "从这句开始播放"
+                              ? t.records.resumePlayback
+                              : t.records.pausePlayback
+                            : t.records.playFromHere
                         }
                         onClick={() => onPlayLine(line)}
                       >
@@ -858,11 +878,11 @@ function SessionDetail({
                     <span
                       className={`speaker ${line.speaker === "me" ? "me" : ""}`}
                     >
-                      {speakerLabel(line, session)}
+                      {speakerLabel(line, session, t)}
                     </span>
                     <button
                       className={`line-star ${line.starred ? "on" : ""}`}
-                      title={line.starred ? "取消标星" : "标星"}
+                      title={line.starred ? t.records.unstar : t.records.star}
                       onClick={() => onToggleStar(line)}
                     >
                       <Star
@@ -872,7 +892,7 @@ function SessionDetail({
                     </button>
                     <button
                       className="line-star"
-                      title="编辑这一句"
+                      title={t.records.editLine}
                       onClick={() => {
                         setEditing({
                           id: line.id,
@@ -911,7 +931,7 @@ function SessionDetail({
                         className="line-edit-dst"
                         value={editing.dst}
                         rows={2}
-                        placeholder="译文（留空则不显示）"
+                        placeholder={t.records.translationPlaceholder}
                         spellCheck={false}
                         onChange={(event) =>
                           setEditing({ ...editing, dst: event.target.value })
@@ -923,13 +943,13 @@ function SessionDetail({
                           onClick={() => void saveLine()}
                           disabled={!editing.src.trim()}
                         >
-                          保存
+                          {t.common.save}
                         </button>
                         <button
                           className="ghost"
                           onClick={() => setEditing(null)}
                         >
-                          取消
+                          {t.common.cancel}
                         </button>
                         <button
                           className={`ghost ${
@@ -937,7 +957,9 @@ function SessionDetail({
                           }`}
                           onClick={() => void removeLine(line.id)}
                         >
-                          {confirmLine === line.id ? "确认删除" : "删除这句"}
+                          {confirmLine === line.id
+                            ? t.records.confirmDelete
+                            : t.records.deleteLine}
                         </button>
                       </div>
                     </div>
@@ -946,7 +968,7 @@ function SessionDetail({
                       <p className="src">{line.src}</p>
                       {line.dst && <p className="dst">{line.dst}</p>}
                       {line.fixes && line.fixes.length > 0 && (
-                        <span className="pill indigo">词库已纠正</span>
+                        <span className="pill indigo">{t.records.glossaryFixed}</span>
                       )}
                       {active && playback && (
                         <div className="line-progress">
@@ -962,7 +984,7 @@ function SessionDetail({
                           </span>
                           <button
                             className="line-stop"
-                            title="停止播放"
+                            title={t.records.stopPlayback}
                             onClick={onStopPlay}
                           >
                             <Square size={10} />

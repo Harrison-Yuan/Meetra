@@ -11,6 +11,8 @@ import {
 import { check as checkUpdater } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { api } from "./api";
+import { fill, UI_LANGUAGE_OPTIONS, useI18n } from "./i18n";
+import type { Copy } from "./i18n/zh";
 import { ModelDownloadRow, formatBytes } from "./ModelDownloadRow";
 import type {
   AiProvider,
@@ -108,18 +110,25 @@ interface Props {
 
 type SettingsTab = "general" | "notes" | "devices" | "about";
 
-const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: LucideIcon }> = [
-  { id: "general", label: "常规", icon: SlidersHorizontal },
-  { id: "notes", label: "纪要", icon: NotebookText },
-  { id: "devices", label: "设备与权限", icon: Mic2 },
-  { id: "about", label: "关于", icon: Info },
+const SETTINGS_TABS: Array<{ id: SettingsTab; icon: LucideIcon }> = [
+  { id: "general", icon: SlidersHorizontal },
+  { id: "notes", icon: NotebookText },
+  { id: "devices", icon: Mic2 },
+  { id: "about", icon: Info },
 ];
 
 export function SettingsView(props: Props) {
+  const { t } = useI18n();
   const { settings, providerDraft, presets } = props;
   const preset = presets.find((item) => item.id === providerDraft?.preset);
   const modelOptions =
     props.models.length > 0 ? props.models : (preset?.models ?? []);
+  const tabLabels: Record<SettingsTab, string> = {
+    general: t.settings.tabGeneral,
+    notes: t.settings.tabNotes,
+    devices: t.settings.tabDevices,
+    about: t.settings.tabAbout,
+  };
   // 日常项、低频项分开，避免四十个开关一次铺在眼前。
   const [tab, setTab] = useState<SettingsTab>("general");
 
@@ -136,23 +145,25 @@ export function SettingsView(props: Props) {
         <div>
           <h1>
             <SlidersHorizontal size={20} />
-            设置
+            {t.settings.title}
           </h1>
-          <p className="muted">
-            改动会自动保存到本机；密钥只写入 macOS Keychain。
-          </p>
+          <p className="muted">{t.settings.subtitle}</p>
         </div>
         <span className={`save-state ${props.saveState}`}>
           {props.saveState === "saving"
-            ? "正在保存…"
+            ? t.common.saving
             : props.saveState === "saved"
-              ? "已保存"
-              : "自动保存"}
+              ? t.common.saved
+              : t.common.autoSave}
         </span>
       </header>
 
-      <nav className="settings-tabs" role="tablist" aria-label="设置分类">
-        {SETTINGS_TABS.map(({ id, label, icon: Icon }) => (
+      <nav
+        className="settings-tabs"
+        role="tablist"
+        aria-label={t.settings.tabAria}
+      >
+        {SETTINGS_TABS.map(({ id, icon: Icon }) => (
           <button
             key={id}
             role="tab"
@@ -161,7 +172,7 @@ export function SettingsView(props: Props) {
             onClick={() => setTab(id)}
           >
             <Icon size={14} />
-            {label}
+            {tabLabels[id]}
           </button>
         ))}
       </nav>
@@ -173,37 +184,60 @@ export function SettingsView(props: Props) {
         {tab === "general" && (
         <>
         <section className="card">
-          <h2>翻译</h2>
-          <p className="muted">
-            字幕翻译与同声传译的开关、语言都在实时面板里随时可改；这里只决定用哪个翻译服务。
-          </p>
+          <h2>{t.settings.languageTitle}</h2>
+          <p className="muted">{t.settings.languageHint}</p>
+          <Field label={t.settings.languageTitle}>
+            <select
+              value={
+                UI_LANGUAGE_OPTIONS.some(
+                  (option) => option.code === settings.uiLanguage,
+                )
+                  ? settings.uiLanguage
+                  : "auto"
+              }
+              onChange={(event) =>
+                props.onChange({ uiLanguage: event.target.value })
+              }
+            >
+              {UI_LANGUAGE_OPTIONS.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.code === "auto"
+                    ? t.settings.followSystem
+                    : option.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </section>
 
-          <Field label="翻译源">
+        <section className="card">
+          <h2>{t.settings.translationTitle}</h2>
+          <p className="muted">{t.settings.translationBody}</p>
+
+          <Field label={t.settings.translationSource}>
             <select
               value={settings.machineTranslator}
               onChange={(event) =>
                 props.onChange({ machineTranslator: event.target.value })
               }
             >
-              <option value="auto">自动（免费翻译轮流尝试）</option>
-              <option value="ai">AI 大模型（更准，消耗额度）</option>
-              <option value="transmart">腾讯交互翻译</option>
-              <option value="volcengine">火山翻译</option>
-              <option value="google">Google 翻译</option>
-              <option value="yandex">Yandex 翻译</option>
-              <option value="bing">必应翻译</option>
+              <option value="auto">{t.settings.sourceAuto}</option>
+              <option value="ai">{t.settings.sourceAi}</option>
+              <option value="transmart">{t.settings.sourceTransmart}</option>
+              <option value="volcengine">{t.settings.sourceVolcengine}</option>
+              <option value="google">{t.settings.sourceGoogle}</option>
+              <option value="yandex">{t.settings.sourceYandex}</option>
+              <option value="bing">{t.settings.sourceBing}</option>
             </select>
           </Field>
 
-          <p className="hint">
-            免费机翻不用配置；配置了 AI 服务时，整句翻译会优先用 AI。
-          </p>
+          <p className="hint">{t.settings.freeHint}</p>
         </section>
 
         <section className="card">
-          <h2>会议与识别</h2>
+          <h2>{t.settings.meetingRecognition}</h2>
 
-          <Field label="发言人显示">
+          <Field label={t.settings.speakerDisplay}>
             <select
               value={settings.speakerDisplay}
               onChange={(event) =>
@@ -213,22 +247,26 @@ export function SettingsView(props: Props) {
                 })
               }
             >
-              <option value="Name">姓名（没名字时用编号）</option>
-              <option value="NameWithNumber">姓名（发言人 1）</option>
-              <option value="NumberOnly">仅编号</option>
+              <option value="Name">{t.settings.speakerDisplayName}</option>
+              <option value="NameWithNumber">
+                {t.settings.speakerDisplayNameNumber}
+              </option>
+              <option value="NumberOnly">
+                {t.settings.speakerDisplayNumber}
+              </option>
             </select>
           </Field>
 
           <Toggle
-            label="按声音区分发言人"
-            hint="用声纹把不同的人标成发言人 1、2…；需要下载声纹模型。"
+            label={t.settings.speakerVoices}
+            hint={t.settings.speakerVoicesHint}
             checked={settings.speakerVoices}
             onChange={(value) => props.onChange({ speakerVoices: value })}
           />
 
           <Toggle
-            label="线下多人会议"
-            hint="大家共用一支麦克风时打开：只靠麦克风、按声音区分发言人；线上会议请关闭。这个开关在实时面板开会前也能直接切换。"
+            label={t.settings.roomMode}
+            hint={t.settings.roomModeHint}
             checked={settings.meetingMode === "Room"}
             onChange={(value) =>
               props.onChange({ meetingMode: value ? "Room" : "Online" })
@@ -236,27 +274,27 @@ export function SettingsView(props: Props) {
           />
 
           <Toggle
-            label="自动纠正词库里的词"
-            hint="识别时把常听错的名字、术语替换成词库里的标准写法。"
+            label={t.settings.glossaryOn}
+            hint={t.settings.glossaryOnHint}
             checked={settings.glossaryOn}
             onChange={(value) => props.onChange({ glossaryOn: value })}
           />
 
           <Toggle
-            label="同时听麦克风"
-            hint="电脑声音和麦克风分开识别；会议室的讨论也会进入逐字稿。"
+            label={t.settings.listenMic}
+            hint={t.settings.listenMicHint}
             checked={settings.listenMic}
             onChange={(value) => props.onChange({ listenMic: value })}
           />
 
           <Toggle
-            label="保留本地录音"
-            hint="开会时把两路声音写到本机，会后能点句回放；录音只留在这台电脑上。"
+            label={t.settings.keepAudio}
+            hint={t.settings.keepAudioHint}
             checked={settings.keepAudio}
             onChange={(value) => props.onChange({ keepAudio: value })}
           />
 
-          <Field label="录音保留天数">
+          <Field label={t.settings.retention}>
             <input
               type="number"
               min={0}
@@ -268,9 +306,7 @@ export function SettingsView(props: Props) {
                 })
               }
             />
-            <p className="hint">
-              0 表示一直保留；超过天数的录音在启动时自动删除。
-            </p>
+            <p className="hint">{t.settings.retentionHint}</p>
           </Field>
         </section>
 
@@ -288,7 +324,7 @@ export function SettingsView(props: Props) {
 
         {tab === "general" && (
           <section className="card">
-            <h2>启动</h2>
+            <h2>{t.settings.startup}</h2>
             <LaunchAtLoginRow settings={settings} onChange={props.onChange} />
           </section>
         )}
@@ -308,8 +344,8 @@ export function SettingsView(props: Props) {
 
         {tab === "notes" && (
         <section className="card">
-          <h2>纪要模板</h2>
-          <Field label="默认模板">
+          <h2>{t.settings.templateTitle}</h2>
+          <Field label={t.settings.defaultTemplate}>
             <select
               value={settings.defaultTemplateId}
               onChange={(event) =>
@@ -323,13 +359,11 @@ export function SettingsView(props: Props) {
               ))}
             </select>
           </Field>
-          <p className="hint">
-            会议结束时按这个模板生成纪要；单场会议也可以在记录页里换模板。
-          </p>
+          <p className="hint">{t.settings.defaultTemplateHint}</p>
 
           <Toggle
-            label="会中实时整理纪要"
-            hint="开会时约 45 秒用 AI 更新一次纪要，会多消耗 token；关掉则只在会议结束时生成。"
+            label={t.settings.liveNotes}
+            hint={t.settings.liveNotesHint}
             checked={settings.liveNotes}
             onChange={(value) => props.onChange({ liveNotes: value })}
           />
@@ -346,7 +380,7 @@ export function SettingsView(props: Props) {
                 />
               ))}
             {props.templates.every((template) => template.builtIn) && (
-              <p className="muted">还没有自己的模板。复制一个内置模板再改。</p>
+              <p className="muted">{t.settings.noCustomTemplates}</p>
             )}
           </div>
 
@@ -357,21 +391,17 @@ export function SettingsView(props: Props) {
                 props.onDuplicateTemplate(settings.defaultTemplateId)
               }
             >
-              复制当前模板为我的
+              {t.settings.duplicateTemplate}
             </button>
           </div>
-          <p className="hint">
-            自己的模板只保存关注点和分区要求；内置模板始终可用。
-          </p>
+          <p className="hint">{t.settings.customTemplateHint}</p>
         </section>
         )}
 
         {tab === "general" && (
         <section className="card">
-          <h2>词库</h2>
-          <p className="muted">
-            把常听错的名字、公司名、术语加进来；识别时会自动替换成标准写法。
-          </p>
+          <h2>{t.settings.glossaryTitle}</h2>
+          <p className="muted">{t.settings.glossaryBody}</p>
           <GlossaryEditor
             glossary={props.glossary}
             onSave={props.onSaveGlossaryTerm}
@@ -383,9 +413,9 @@ export function SettingsView(props: Props) {
         {tab === "notes" && (
         <section className="card ai-card">
           <div className="card-head">
-            <h2>AI 服务</h2>
+            <h2>{t.settings.aiTitle}</h2>
             <span className={`pill ${props.hasKey ? "green" : ""}`}>
-              {props.hasKey ? "密钥已在 Keychain" : "还没有密钥"}
+              {props.hasKey ? t.settings.keyInKeychain : t.settings.noKey}
             </span>
           </div>
 
@@ -402,13 +432,13 @@ export function SettingsView(props: Props) {
               </button>
             ))}
             <button className="provider-chip add" onClick={props.onNewProvider}>
-              + 新建服务
+              {t.settings.newProvider}
             </button>
           </div>
 
           {providerDraft ? (
             <>
-              <Field label="平台">
+              <Field label={t.settings.platform}>
                 <select
                   value={providerDraft.preset}
                   onChange={(event) => props.onPresetChange(event.target.value)}
@@ -421,13 +451,13 @@ export function SettingsView(props: Props) {
                 </select>
               </Field>
 
-              <Field label="名称">
+              <Field label={t.settings.name}>
                 <input
                   value={providerDraft.name}
                   onChange={(event) =>
                     props.onProviderChange({ name: event.target.value })
                   }
-                  placeholder="显示在界面上的名字"
+                  placeholder={t.settings.namePlaceholder}
                 />
               </Field>
 
@@ -442,14 +472,14 @@ export function SettingsView(props: Props) {
                 />
               </Field>
 
-              <Field label="模型">
+              <Field label={t.settings.model}>
                 <input
                   value={providerDraft.model}
                   onChange={(event) =>
                     props.onProviderChange({ model: event.target.value })
                   }
                   list="huiyi-models"
-                  placeholder={modelOptions[0] ?? "模型名"}
+                  placeholder={modelOptions[0] ?? t.settings.modelPlaceholder}
                   spellCheck={false}
                 />
                 <datalist id="huiyi-models">
@@ -459,13 +489,15 @@ export function SettingsView(props: Props) {
                 </datalist>
               </Field>
 
-              <Field label="API Key">
+              <Field label={t.settings.apiKey}>
                 <input
                   type="password"
                   value={props.keyInput}
                   onChange={(event) => props.onKeyInput(event.target.value)}
                   placeholder={
-                    props.hasKey ? "已保存，输入新 key 可替换" : "粘贴 API Key"
+                    props.hasKey
+                      ? t.settings.keySavedPlaceholder
+                      : t.settings.keyPlaceholder
                   }
                   spellCheck={false}
                 />
@@ -473,7 +505,9 @@ export function SettingsView(props: Props) {
 
               {preset?.hint && <p className="hint">{preset.hint}</p>}
               {preset?.keyUrl && (
-                <p className="hint mono">获取密钥：{preset.keyUrl}</p>
+                <p className="hint mono">
+                  {fill(t.settings.getKey, { url: preset.keyUrl })}
+                </p>
               )}
 
               <div className="button-row">
@@ -482,34 +516,34 @@ export function SettingsView(props: Props) {
                   onClick={props.onSaveKey}
                   disabled={!!props.busy}
                 >
-                  保存密钥
+                  {t.settings.saveKey}
                 </button>
                 <button
                   className="ghost"
                   onClick={props.onDeleteKey}
                   disabled={!!props.busy || !props.hasKey}
                 >
-                  删除密钥
+                  {t.settings.deleteKey}
                 </button>
                 <button
                   className="ghost"
                   onClick={props.onCheck}
                   disabled={!!props.busy}
                 >
-                  检查连接
+                  {t.settings.check}
                 </button>
                 <button
                   className="ghost"
                   onClick={props.onFetchModels}
                   disabled={!!props.busy}
                 >
-                  获取模型列表
+                  {t.settings.fetchModels}
                 </button>
               </div>
               {props.busy && <p className="hint">{props.busy}</p>}
             </>
           ) : (
-            <p className="muted">还没有设置 AI 服务。</p>
+            <p className="muted">{t.settings.noProviderYet}</p>
           )}
         </section>
         )}
@@ -529,51 +563,52 @@ export function SettingsView(props: Props) {
 
         {tab === "devices" && (
         <section className="card">
-          <h2>虚拟麦克风</h2>
-          <p className="muted">
-            同传时把译文送进会议软件需要一块虚拟声卡（BlackHole）。检测到后，译文会直接输出到这里，会议软件的麦克风选
-            BlackHole 即可听到。
-          </p>
+          <h2>{t.settings.virtualMicTitle}</h2>
+          <p className="muted">{t.settings.virtualMicBody}</p>
           <dl className="info-list">
-            <dt>安装状态</dt>
-            <dd>{props.micInfo?.installed ? "已安装" : "未检测到"}</dd>
-            <dt>虚拟麦克风</dt>
-            <dd>{props.devices?.virtualMic ?? "未检测到"}</dd>
-            <dt>默认输入</dt>
+            <dt>{t.settings.installStatus}</dt>
+            <dd>
+              {props.micInfo?.installed
+                ? t.settings.installed
+                : t.settings.notDetected}
+            </dd>
+            <dt>{t.settings.virtualMic}</dt>
+            <dd>{props.devices?.virtualMic ?? t.settings.notDetected}</dd>
+            <dt>{t.settings.defaultInput}</dt>
             <dd>{props.devices?.defaultInput ?? "—"}</dd>
-            <dt>切换工具</dt>
+            <dt>{t.settings.switchTool}</dt>
             <dd>
               {props.micInfo?.switchTool
-                ? "SwitchAudioSource 可用"
-                : "未安装 SwitchAudioSource"}
+                ? t.settings.switchToolOk
+                : t.settings.switchToolMissing}
             </dd>
             {props.micInfo?.driverPath && (
               <>
-                <dt>驱动路径</dt>
+                <dt>{t.settings.driverPath}</dt>
                 <dd className="mono">{props.micInfo.driverPath}</dd>
               </>
             )}
             {props.micInfo?.sha256 && (
               <>
-                <dt>驱动 SHA-256</dt>
+                <dt>{t.settings.driverSha}</dt>
                 <dd className="mono">{props.micInfo.sha256}</dd>
               </>
             )}
           </dl>
 
           <Toggle
-            label="打开同声传译"
-            hint="打开时把默认输入切到虚拟麦克风（会议软件用「默认」就能听到译文）；关闭或退出会译时自动切回原来的麦克风。"
+            label={t.settings.speakToggle}
+            hint={t.settings.speakToggleHint}
             checked={settings.speakEnabled}
             onChange={props.onToggleSpeak}
           />
 
           <div className="button-row">
             <button className="ghost" onClick={props.onRefreshDevices}>
-              重新检测
+              {t.settings.redetect}
             </button>
             <button className="ghost" onClick={props.onOpenVirtualMicDownload}>
-              打开 BlackHole 下载页
+              {t.settings.openBlackhole}
             </button>
             <button
               className="primary"
@@ -582,33 +617,28 @@ export function SettingsView(props: Props) {
                 !props.devices?.virtualMic || !props.micInfo?.switchTool
               }
             >
-              切换默认输入
+              {t.settings.switchDefaultInput}
             </button>
             {props.previousInput && (
               <button className="ghost" onClick={props.onRestoreInput}>
-                恢复到 {props.previousInput}
+                {fill(t.settings.restoreTo, { name: props.previousInput })}
               </button>
             )}
           </div>
 
           {!props.micInfo?.installed && (
             <>
-              <p className="hint">
-                安装 BlackHole 2ch 后，会议软件才能听到同传译文。
-              </p>
+              <p className="hint">{t.settings.installBlackholeHint}</p>
               <ol className="guide-list">
-                <li>点「打开 BlackHole 下载页」，下载 BlackHole 2ch 的 .pkg</li>
-                <li>双击安装包，安装器会要求输入管理员密码（需要管理员账号）</li>
-                <li>装完回到这里点「重新检测」，再点「切换默认输入」</li>
-                <li>在会议软件里把麦克风选成 BlackHole 2ch</li>
+                <li>{t.settings.blackholeStep1}</li>
+                <li>{t.settings.blackholeStep2}</li>
+                <li>{t.settings.blackholeStep3}</li>
+                <li>{t.settings.blackholeStep4}</li>
               </ol>
             </>
           )}
           {props.micInfo?.installed && !props.micInfo.switchTool && (
-            <p className="hint">
-              想一键切换默认输入，需要先安装
-              SwitchAudioSource；也可以到「系统设置 → 声音」手动切换。
-            </p>
+            <p className="hint">{t.settings.switchToolHint}</p>
           )}
         </section>
         )}
@@ -627,19 +657,19 @@ export function SettingsView(props: Props) {
 
         {tab === "about" && (
           <section className="card">
-            <h2>关于</h2>
+            <h2>{t.settings.about}</h2>
             <dl className="info-list">
-              <dt>平台</dt>
+              <dt>{t.settings.platformInfo}</dt>
               <dd>{props.info?.platform ?? "—"}</dd>
-              <dt>内核版本</dt>
+              <dt>{t.settings.kernelVersion}</dt>
               <dd>{props.info?.version ?? "—"}</dd>
-              <dt>模型目录</dt>
+              <dt>{t.settings.modelsDir}</dt>
               <dd className="mono">{props.info?.modelsDir ?? "—"}</dd>
-              <dt>系统音频</dt>
+              <dt>{t.settings.systemAudioInfo}</dt>
               <dd>{props.info?.systemAudio ?? "—"}</dd>
             </dl>
             <button className="ghost" onClick={props.onOpenDataDir}>
-              打开数据目录
+              {t.settings.openDataDir}
             </button>
           </section>
         )}
@@ -649,6 +679,7 @@ export function SettingsView(props: Props) {
 }
 
 function PairingCard() {
+  const { t } = useI18n();
   const [includeSync, setIncludeSync] = useState(true);
   const [includeAi, setIncludeAi] = useState(true);
   const [pinInput, setPinInput] = useState("");
@@ -660,7 +691,7 @@ function PairingCard() {
   const [error, setError] = useState<string | null>(null);
 
   const generate = async () => {
-    setBusy("正在生成配对码…");
+    setBusy(t.settings.generatingCode);
     setError(null);
     setMessage(null);
     try {
@@ -670,7 +701,7 @@ function PairingCard() {
         pinInput.trim() || null,
       );
       setGenerated(code);
-      setMessage("配对码已生成：另一台设备粘贴下面的内容并输入同一个口令");
+      setMessage(t.settings.codeGenerated);
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -682,22 +713,22 @@ function PairingCard() {
     if (!generated) return;
     try {
       await navigator.clipboard.writeText(generated.code);
-      setMessage("配对码已复制");
+      setMessage(t.settings.codeCopied);
     } catch {
-      setError("复制失败，请手动选中配对码");
+      setError(t.settings.copyFailed);
     }
   };
 
   const runImport = async () => {
-    setBusy("正在导入配置…");
+    setBusy(t.settings.importingConfig);
     setError(null);
     setMessage(null);
     try {
       const applied = await api.pairingImport(importCode, importPin);
       const parts: string[] = [];
-      if (applied.syncApplied) parts.push("云同步");
-      if (applied.aiApplied) parts.push("AI 服务");
-      setMessage(`已导入：${parts.join("、")}`);
+      if (applied.syncApplied) parts.push(t.settings.syncPart);
+      if (applied.aiApplied) parts.push(t.settings.aiPart);
+      setMessage(fill(t.settings.importedParts, { parts: parts.join(", ") }));
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -708,33 +739,29 @@ function PairingCard() {
   return (
     <>
       <div className="card-head">
-        <h2>跨设备配对</h2>
-        <span className="pill">本地加密 · 不经服务器</span>
+        <h2>{t.settings.pairingTitle}</h2>
+        <span className="pill">{t.settings.pairingPill}</span>
       </div>
-      <p className="muted">
-        把云同步与 AI
-        服务的设置打包成一段口令保护的配对码，在另一台设备粘贴或扫码导入。
-        密钥只随配对码加密传输，不会明文落盘。
-      </p>
+      <p className="muted">{t.settings.pairingBody}</p>
 
       <Toggle
-        label="包含云同步设置"
-        hint="地址、账号与密钥会一起打包（未填完整时自动跳过）。"
+        label={t.settings.includeSync}
+        hint={t.settings.includeSyncHint}
         checked={includeSync}
         onChange={setIncludeSync}
       />
       <Toggle
-        label="包含 AI 服务"
-        hint="当前 AI 服务的地址、模型与密钥；没有密钥的自建服务也可以不带密钥导出。"
+        label={t.settings.includeAi}
+        hint={t.settings.includeAiHint}
         checked={includeAi}
         onChange={setIncludeAi}
       />
 
-      <Field label="配对口令">
+      <Field label={t.settings.pairingPin}>
         <input
           value={pinInput}
           onChange={(event) => setPinInput(event.target.value)}
-          placeholder="至少 4 位；留空自动生成 6 位数字"
+          placeholder={t.settings.pairingPinPlaceholder}
           spellCheck={false}
         />
       </Field>
@@ -744,15 +771,14 @@ function PairingCard() {
           onClick={() => void generate()}
           disabled={!!busy || (!includeSync && !includeAi)}
         >
-          生成配对码
+          {t.settings.generateCode}
         </button>
       </div>
 
       {generated && (
         <>
           <p className="hint">
-            口令：<b>{generated.pin}</b>
-            ；另一台设备导入时要输入同一个口令。
+            {fill(t.settings.pinLabel, { pin: generated.pin })}
           </p>
           <div
             className="pairing-qr"
@@ -767,27 +793,27 @@ function PairingCard() {
           />
           <div className="button-row">
             <button className="ghost" onClick={() => void copyCode()}>
-              复制配对码
+              {t.settings.copyCode}
             </button>
           </div>
         </>
       )}
 
-      <Field label="粘贴配对码">
+      <Field label={t.settings.pasteCode}>
         <textarea
           className="pairing-code"
           value={importCode}
           onChange={(event) => setImportCode(event.target.value)}
-          placeholder="粘贴以 HYP1: 开头的配对码"
+          placeholder={t.settings.pasteCodePlaceholder}
           spellCheck={false}
         />
       </Field>
-      <Field label="导入口令">
+      <Field label={t.settings.importPin}>
         <input
           type="password"
           value={importPin}
           onChange={(event) => setImportPin(event.target.value)}
-          placeholder="另一台设备生成配对码时的口令"
+          placeholder={t.settings.importPinPlaceholder}
           spellCheck={false}
         />
       </Field>
@@ -797,7 +823,7 @@ function PairingCard() {
           onClick={() => void runImport()}
           disabled={!!busy || !importCode.trim() || importPin.trim().length < 4}
         >
-          导入配置
+          {t.settings.importConfig}
         </button>
       </div>
 
@@ -808,19 +834,23 @@ function PairingCard() {
   );
 }
 
-function syncSummaryText(summary: SyncSummary): string {
-  if (summary.skippedNotModified) return "远端没有变化，已跳过";
+function syncSummaryText(summary: SyncSummary, t: Copy): string {
+  if (summary.skippedNotModified) return t.settings.syncSummarySkipped;
   const parts: string[] = [];
   if (summary.uploadedSessions)
-    parts.push(`上传 ${summary.uploadedSessions} 场`);
+    parts.push(fill(t.settings.syncSummaryUpload, { count: summary.uploadedSessions }));
   if (summary.downloadedSessions)
-    parts.push(`下载 ${summary.downloadedSessions} 场`);
-  if (summary.deletedSessions) parts.push(`删除 ${summary.deletedSessions} 场`);
-  if (summary.updatedMetadata) parts.push("词库/模板/分组已更新");
-  return parts.length > 0 ? parts.join("，") : "没有需要同步的内容";
+    parts.push(
+      fill(t.settings.syncSummaryDownload, { count: summary.downloadedSessions }),
+    );
+  if (summary.deletedSessions)
+    parts.push(fill(t.settings.syncSummaryDelete, { count: summary.deletedSessions }));
+  if (summary.updatedMetadata) parts.push(t.settings.syncSummaryMeta);
+  return parts.length > 0 ? parts.join(", ") : t.settings.syncSummaryNone;
 }
 
 function SyncCard() {
+  const { t } = useI18n();
   const [presets, setPresets] = useState<SyncPreset[]>([]);
   const [settings, setSettings] = useState<SyncSettings | null>(null);
   const [secrets, setSecrets] = useState<SyncSecretStatus | null>(null);
@@ -871,8 +901,8 @@ function SyncCard() {
   if (!settings) {
     return (
       <>
-        <h2>云同步</h2>
-        <p className="muted">正在读取同步设置…</p>
+        <h2>{t.settings.syncTitle}</h2>
+        <p className="muted">{t.settings.readingSync}</p>
         {error && <p className="error-text">{error}</p>}
       </>
     );
@@ -883,12 +913,12 @@ function SyncCard() {
   const running = status?.running ?? false;
 
   const saveSettings = async (next: SyncSettings) => {
-    setBusy("正在保存同步设置…");
+    setBusy(t.settings.savingSync);
     setError(null);
     try {
       const saved = await api.saveSyncSettings(next);
       setSettings(saved);
-      setMessage("同步设置已保存");
+      setMessage(t.settings.syncSaved);
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -899,14 +929,14 @@ function SyncCard() {
   const saveSecret = async (kind: "password" | "passphrase") => {
     const value = kind === "password" ? passwordInput : passphraseInput;
     if (!value.trim()) return;
-    setBusy("正在保存密钥…");
+    setBusy(t.settings.savingSecret);
     setError(null);
     try {
       await api.saveSyncSecret(kind, value.trim());
       setSecrets(await api.syncSecretStatus());
       if (kind === "password") setPasswordInput("");
       else setPassphraseInput("");
-      setMessage("密钥已保存到 Keychain");
+      setMessage(t.settings.secretSaved);
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -915,12 +945,12 @@ function SyncCard() {
   };
 
   const deleteSecret = async (kind: "password" | "passphrase") => {
-    setBusy("正在删除密钥…");
+    setBusy(t.settings.deletingSecret);
     setError(null);
     try {
       await api.deleteSyncSecret(kind);
       setSecrets(await api.syncSecretStatus());
-      setMessage("已删除保存的密钥");
+      setMessage(t.settings.secretDeleted);
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -929,12 +959,12 @@ function SyncCard() {
   };
 
   const testConnection = async () => {
-    setBusy("正在连接远端…");
+    setBusy(t.settings.connectingRemote);
     setError(null);
     setMessage(null);
     try {
       await api.testSyncConnection(settings);
-      setMessage("连接成功");
+      setMessage(t.settings.connectionOk);
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -943,12 +973,12 @@ function SyncCard() {
   };
 
   const syncNow = async () => {
-    setBusy("正在同步…");
+    setBusy(t.settings.syncing);
     setError(null);
     setMessage(null);
     try {
       const summary = await api.syncNow();
-      setMessage(`同步完成：${syncSummaryText(summary)}`);
+      setMessage(fill(t.settings.syncDone, { summary: syncSummaryText(summary, t) }));
       setStatus(await api.cloudSyncStatus());
     } catch (reason) {
       setError(String(reason));
@@ -960,24 +990,25 @@ function SyncCard() {
   return (
     <>
       <div className="card-head">
-        <h2>云同步</h2>
+        <h2>{t.settings.syncTitle}</h2>
         <span className={`pill ${settings.enabled ? "green" : ""}`}>
-          {settings.enabled ? (running ? "同步中" : "已开启") : "未开启"}
+          {settings.enabled
+            ? running
+              ? t.settings.syncRunning
+              : t.settings.syncOn
+            : t.settings.syncOff}
         </span>
       </div>
-      <p className="muted">
-        把已结束的会议、词库、模板与分组同步到自己的 WebDAV
-        或对象存储；录音、密钥和日志从不上传。
-      </p>
+      <p className="muted">{t.settings.syncBody}</p>
 
       <Toggle
-        label="开启云同步"
-        hint="会议结束后自动同步一次；也可以随时点「立即同步」。"
+        label={t.settings.syncEnabled}
+        hint={t.settings.syncEnabledHint}
         checked={settings.enabled}
         onChange={(value) => setSettings({ ...settings, enabled: value })}
       />
 
-      <Field label="平台">
+      <Field label={t.settings.platform}>
         <select
           value={settings.preset}
           onChange={(event) => {
@@ -1000,7 +1031,7 @@ function SyncCard() {
         </select>
       </Field>
 
-      <Field label={isS3 ? "Endpoint" : "WebDAV 地址"}>
+      <Field label={isS3 ? "Endpoint" : t.settings.webdavUrl}>
         <input
           value={settings.serverUrl}
           onChange={(event) =>
@@ -1015,7 +1046,7 @@ function SyncCard() {
         />
       </Field>
 
-      <Field label="远端目录">
+      <Field label={t.settings.remoteFolder}>
         <input
           value={settings.remoteFolder}
           onChange={(event) =>
@@ -1038,43 +1069,45 @@ function SyncCard() {
               spellCheck={false}
             />
           </Field>
-          <Field label="区域">
+          <Field label={t.settings.region}>
             <input
               value={settings.region}
               onChange={(event) =>
                 setSettings({ ...settings, region: event.target.value })
               }
-              placeholder="留空按 Endpoint 自动推断"
+              placeholder={t.settings.regionPlaceholder}
               spellCheck={false}
             />
           </Field>
           <Toggle
-            label="使用 path-style 地址"
-            hint="MinIO、Cloudflare R2 常用；OSS / COS 一般用虚拟主机风格。"
+            label={t.settings.pathStyle}
+            hint={t.settings.pathStyleHint}
             checked={settings.pathStyle}
             onChange={(value) => setSettings({ ...settings, pathStyle: value })}
           />
         </>
       )}
 
-      <Field label={isS3 ? "Access Key ID" : "用户名"}>
+      <Field label={isS3 ? t.settings.accessKey : t.settings.username}>
         <input
           value={settings.username}
           onChange={(event) =>
             setSettings({ ...settings, username: event.target.value })
           }
-          placeholder={isS3 ? "Access Key" : "邮箱或账号"}
+          placeholder={isS3 ? "Access Key" : t.settings.emailOrAccount}
           spellCheck={false}
         />
       </Field>
 
-      <Field label={isS3 ? "Secret Access Key" : "密码 / 应用密码"}>
+      <Field label={isS3 ? t.settings.secretKey : t.settings.password}>
         <input
           type="password"
           value={passwordInput}
           onChange={(event) => setPasswordInput(event.target.value)}
           placeholder={
-            secrets?.password ? "已保存，输入新密钥可替换" : "粘贴密钥"
+            secrets?.password
+              ? t.settings.savedReplacePlaceholder
+              : t.settings.pasteSecret
           }
           spellCheck={false}
         />
@@ -1085,20 +1118,20 @@ function SyncCard() {
           onClick={() => void saveSecret("password")}
           disabled={!!busy || !passwordInput.trim()}
         >
-          保存密钥
+          {t.settings.saveKey}
         </button>
         <button
           className="ghost"
           onClick={() => void deleteSecret("password")}
           disabled={!!busy || !secrets?.password}
         >
-          删除密钥
+          {t.settings.deleteKey}
         </button>
       </div>
 
       <Toggle
-        label="端到端加密"
-        hint="同步内容先压缩再用 AES-256-GCM 加密；口令只存 Keychain，换设备要填同一个口令。"
+        label={t.settings.e2e}
+        hint={t.settings.e2eHint}
         checked={settings.encryptEnabled}
         onChange={(value) =>
           setSettings({ ...settings, encryptEnabled: value })
@@ -1106,15 +1139,15 @@ function SyncCard() {
       />
       {settings.encryptEnabled && (
         <>
-          <Field label="同步口令">
+          <Field label={t.settings.syncPassphrase}>
             <input
               type="password"
               value={passphraseInput}
               onChange={(event) => setPassphraseInput(event.target.value)}
               placeholder={
                 secrets?.passphrase
-                  ? "已保存，输入新口令可替换"
-                  : "设置一个同步口令"
+                  ? t.settings.passphraseSavedPlaceholder
+                  : t.settings.passphrasePlaceholder
               }
               spellCheck={false}
             />
@@ -1125,22 +1158,22 @@ function SyncCard() {
               onClick={() => void saveSecret("passphrase")}
               disabled={!!busy || !passphraseInput.trim()}
             >
-              保存口令
+              {t.settings.savePassphrase}
             </button>
             <button
               className="ghost"
               onClick={() => void deleteSecret("passphrase")}
               disabled={!!busy || !secrets?.passphrase}
             >
-              删除口令
+              {t.settings.deletePassphrase}
             </button>
           </div>
         </>
       )}
 
       <Toggle
-        label="自动同步"
-        hint="会议结束后在后台同步一次。"
+        label={t.settings.autoSync}
+        hint={t.settings.autoSyncHint}
         checked={settings.autoSync}
         onChange={(value) => setSettings({ ...settings, autoSync: value })}
       />
@@ -1151,37 +1184,37 @@ function SyncCard() {
           onClick={() => void saveSettings(settings)}
           disabled={!!busy}
         >
-          保存设置
+          {t.settings.saveSettings}
         </button>
         <button
           className="ghost"
           onClick={() => void testConnection()}
           disabled={!!busy || running}
         >
-          测试连接
+          {t.settings.testConnection}
         </button>
         <button
           className="ghost"
           onClick={() => void syncNow()}
           disabled={!!busy || running || !settings.enabled}
         >
-          立即同步
+          {t.settings.syncNow}
         </button>
       </div>
 
       <dl className="info-list">
-        <dt>上次同步</dt>
+        <dt>{t.settings.lastSync}</dt>
         <dd>
           {status?.lastSyncAt
             ? formatSyncTime(status.lastSyncAt)
-            : "还没有同步过"}
+            : t.settings.neverSynced}
         </dd>
-        <dt>最近结果</dt>
+        <dt>{t.settings.lastResult}</dt>
         <dd>
           {status?.lastError
             ? status.lastError
             : status?.lastSummary
-              ? syncSummaryText(status.lastSummary)
+              ? syncSummaryText(status.lastSummary, t)
               : "—"}
         </dd>
       </dl>
@@ -1206,6 +1239,7 @@ function LaunchAtLoginRow({
   settings: AppSettings;
   onChange: (patch: Partial<AppSettings>) => void;
 }) {
+  const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
 
   const apply = async (enabled: boolean) => {
@@ -1221,8 +1255,8 @@ function LaunchAtLoginRow({
   return (
     <>
       <Toggle
-        label="登录时启动"
-        hint="注册成系统登录项（SMAppService），随时能在「系统设置 → 通用 → 登录项」里关掉。"
+        label={t.settings.launchAtLogin}
+        hint={t.settings.launchAtLoginHint}
         checked={settings.launchAtLogin}
         onChange={(value) => void apply(value)}
       />
@@ -1238,6 +1272,7 @@ function SubtitleCard({
   settings: AppSettings;
   onChange: (patch: Partial<AppSettings>) => void;
 }) {
+  const { t } = useI18n();
   const [visible, setVisible] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1271,7 +1306,7 @@ function SubtitleCard({
     try {
       await api.setHideFromCaptures(hidden);
       setMessage(
-        hidden ? "字幕窗不会再出现在屏幕共享里" : "字幕窗会出现在屏幕共享里",
+        hidden ? t.settings.capturesHidden : t.settings.capturesVisible,
       );
     } catch (reason) {
       setError(String(reason));
@@ -1281,24 +1316,21 @@ function SubtitleCard({
   return (
     <section className="card">
       <div className="card-head">
-        <h2>悬浮字幕</h2>
-        <span className="pill">点击穿透 · 不抢焦点</span>
+        <h2>{t.settings.subtitlesTitle}</h2>
+        <span className="pill">{t.settings.subtitlesPill}</span>
       </div>
-      <p className="muted">
-        字幕是一个独立的透明小窗，浮在所有 Space
-        与全屏应用上方；点到它不会把键盘焦点从会议软件抢走。
-      </p>
+      <p className="muted">{t.settings.subtitlesBody}</p>
 
       <Toggle
-        label="会议时显示悬浮字幕"
-        hint="开会时自动弹出字幕窗；也可以在菜单栏图标里手动显示/隐藏。"
+        label={t.settings.showSubtitles}
+        hint={t.settings.showSubtitlesHint}
         checked={settings.display === "Subtitles"}
         onChange={(value) =>
           onChange({ display: value ? "Subtitles" : "Notes" })
         }
       />
 
-      <Field label="字幕字号">
+      <Field label={t.settings.fontSize}>
         <input
           type="range"
           min={16}
@@ -1312,7 +1344,7 @@ function SubtitleCard({
         <p className="hint">{Math.round(settings.subtitleFontSize)} px</p>
       </Field>
 
-      <Field label="背景不透明度">
+      <Field label={t.settings.opacity}>
         <input
           type="range"
           min={0.2}
@@ -1327,15 +1359,17 @@ function SubtitleCard({
       </Field>
 
       <Toggle
-        label="在屏幕共享中隐藏字幕"
-        hint="打开后字幕窗不会被 Zoom / 腾讯会议 / 录屏软件拍到。"
+        label={t.settings.hideCaptures}
+        hint={t.settings.hideCapturesHint}
         checked={settings.hideFromCaptures}
         onChange={(value) => void toggleCaptures(value)}
       />
 
       <div className="button-row">
         <button className="ghost" onClick={() => void toggleVisible()}>
-          {visible ? "隐藏字幕窗" : "显示字幕窗"}
+          {visible
+            ? t.settings.hideSubtitles
+            : t.settings.showSubtitlesButton}
         </button>
       </div>
 
@@ -1350,6 +1384,7 @@ const PANE_INPUT_MONITORING = "com.apple.preference.security?Privacy_ListenEvent
 
 // 全局快捷键权限 + 麦克风占用；都是只读探测，点按钮才会跳转系统设置。
 function HotkeyCard({ platform }: { platform: string }) {
+  const { t } = useI18n();
   const [status, setStatus] = useState<HotkeyStatus | null>(null);
   const [mic, setMic] = useState<MicUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1384,45 +1419,51 @@ function HotkeyCard({ platform }: { platform: string }) {
   };
 
   const granted = (value: boolean | null) =>
-    value === null ? "系统未提供" : value ? "已授权" : "未授权";
+    value === null
+      ? t.settings.permissionUnavailable
+      : value
+        ? t.settings.granted
+        : t.settings.notGranted;
 
   const modeLabel =
     status?.mode === "tap"
-      ? "右 Option 按住"
+      ? "Right Option"
       : status?.mode === "carbon"
-        ? `${status.combo}（Carbon 兜底）`
-        : "未生效";
+        ? `${status.combo} (Carbon)`
+        : t.settings.notGranted;
 
   const micLabel = !mic
-    ? "检测中…"
+    ? t.common.detecting
     : mic.unknown
-      ? "无法判断（CoreAudio 查询失败）"
+      ? t.settings.micUnknown
       : !mic.capturing
-        ? "空闲"
+        ? t.settings.micIdle
         : mic.users.length > 0
-          ? `${mic.users.map((user) => user.name).join("、")} 正在使用`
-          : "有程序在采集，但不是已知会议应用";
+          ? fill(t.settings.micInUse, {
+              names: mic.users.map((user) => user.name).join(", "),
+            })
+          : t.settings.micUnknownApp;
 
   return (
     <section className="card">
       <div className="card-head">
-        <h2>全局快捷键与麦克风</h2>
+        <h2>{t.settings.hotkeyTitle}</h2>
         <span className="pill">{modeLabel}</span>
       </div>
       <p className="muted">
-        {isMac
-          ? "按住说话默认用右 Option，需要「辅助功能」授权；没授权时自动退回 Control+Option+Space 组合键（Carbon 注册，不需要额外权限，但会占用该组合键）。"
-          : "当前平台还没有全局按住说话；窗口在前台时按住右 Alt 也能触发同传。"}
+        {isMac ? t.settings.hotkeyMacHint : t.settings.hotkeyOtherHint}
       </p>
 
       {isMac && (
         <>
           <div className="status-row">
-            <span>辅助功能</span>
-            <span className="pill">{granted(status?.permissions.accessibility ?? null)}</span>
+            <span>{t.settings.accessibility}</span>
+            <span className="pill">
+              {granted(status?.permissions.accessibility ?? null)}
+            </span>
           </div>
           <div className="status-row">
-            <span>输入监控</span>
+            <span>{t.settings.inputMonitoring}</span>
             <span className="pill">
               {granted(status?.permissions.inputMonitoring ?? null)}
             </span>
@@ -1442,48 +1483,41 @@ function HotkeyCard({ platform }: { platform: string }) {
         {isMac && (
           <>
             <button className="ghost" onClick={() => void openPane(PANE_ACCESSIBILITY)}>
-              打开辅助功能设置
+              {t.settings.openAccessibility}
             </button>
             <button
               className="ghost"
               onClick={() => void openPane(PANE_INPUT_MONITORING)}
             >
-              打开输入监控设置
+              {t.settings.openInputMonitoring}
             </button>
           </>
         )}
         <button className="ghost" onClick={() => void refresh()}>
-          重新检测
+          {t.settings.redetect}
         </button>
       </div>
 
       <div className="status-row">
-        <span>麦克风</span>
+        <span>{t.settings.mic}</span>
         <span className="pill">{micLabel}</span>
       </div>
       <p className="hint">
         {isMac
-          ? "macOS 没有公开接口说明具体是哪个进程在采集，这里用「设备正在被采集 + 会议应用是 CoreAudio 客户端」推断，仅供参考。"
-          : "当前平台还没有麦克风占用检测，这里只能显示未知。"}
+          ? t.settings.micDetectHintMac
+          : t.settings.micDetectHintOther}
       </p>
       {error && <p className="error-text">{error}</p>}
     </section>
   );
 }
 
-const MIC_LABELS: Record<string, string> = {
-  authorized: "已授权",
-  denied: "已拒绝",
-  restricted: "受限",
-  "not-determined": "未决定",
-  unknown: "未知",
-};
-
 const PANE_MICROPHONE = "com.apple.preference.security?Privacy_Microphone";
 const PANE_SCREEN_RECORDING = "com.apple.preference.security?Privacy_ScreenCapture";
 
 // 采集权限：麦克风与屏幕录制，只查询不弹框；「请求授权」才会让系统弹一次。
 function PermissionCard({ platform }: { platform: string }) {
+  const { t } = useI18n();
   const [status, setStatus] = useState<MediaPermissionStatus | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1518,9 +1552,7 @@ function PermissionCard({ platform }: { platform: string }) {
     try {
       const granted = await api.requestScreenPermission();
       setMessage(
-        granted
-          ? "屏幕录制已授权"
-          : "请在弹出的系统提示里点「打开系统设置」，勾选会译后重启应用",
+        granted ? t.settings.screenGranted : t.settings.screenDenied,
       );
       await refresh();
     } catch (reason) {
@@ -1535,46 +1567,56 @@ function PermissionCard({ platform }: { platform: string }) {
     try {
       await api.startMic();
       await api.stopMic();
-      setMessage(
-        "已请求麦克风授权；如果没看到弹框，请到「系统设置 → 隐私与安全性 → 麦克风」里勾选会译",
-      );
+      setMessage(t.settings.micRequested);
       await refresh();
     } catch (reason) {
       await refresh();
-      setError(`麦克风没授权：${String(reason)}`);
+      setError(fill(t.settings.micDenied, { error: String(reason) }));
     }
   };
 
-  const micLabel = status ? (MIC_LABELS[status.microphone] ?? status.microphone) : "检测中…";
+  const micLabels: Record<string, string> = {
+    authorized: t.setup.statusAuthorized,
+    denied: t.setup.statusDenied,
+    restricted: t.setup.statusRestricted,
+    "not-determined": t.setup.statusNotDetermined,
+    unknown: t.setup.statusUnknown,
+  };
+  const micLabel = status
+    ? (micLabels[status.microphone] ?? status.microphone)
+    : t.common.detecting;
   const screenLabel = status
     ? status.screenRecording
-      ? "已授权"
-      : "未授权"
-    : "检测中…";
+      ? t.settings.granted
+      : t.settings.notGranted
+    : t.common.detecting;
 
   return (
     <section className="card">
       <div className="card-head">
-        <h2>隐私权限</h2>
+        <h2>{t.settings.permissionsTitle}</h2>
         <span className="pill">
           {isMac
-            ? `麦克风 ${micLabel} · 屏幕录制 ${screenLabel}`
-            : `麦克风 ${micLabel}`}
+            ? fill(t.settings.permissionsPillMc, {
+                mic: micLabel,
+                screen: screenLabel,
+              })
+            : fill(t.settings.permissionsPillMic, { mic: micLabel })}
         </span>
       </div>
       <p className="muted">
         {isMac
-          ? "麦克风用来听自己说话；电脑里的声音靠 ScreenCaptureKit 采集，需要「屏幕录制」授权。平时只查询状态，点下面的按钮才会向系统请求。"
-          : "麦克风用来听自己说话；当前平台还没有系统声音采集。平时只查询状态，点下面的按钮才会向系统请求。"}
+          ? t.settings.permissionsBodyMac
+          : t.settings.permissionsBodyOther}
       </p>
 
       <div className="status-row">
-        <span>麦克风</span>
+        <span>{t.settings.mic}</span>
         <span className="pill">{micLabel}</span>
       </div>
       {isMac && (
         <div className="status-row">
-          <span>屏幕录制</span>
+          <span>{t.settings.screenRecording}</span>
           <span className="pill">{screenLabel}</span>
         </div>
       )}
@@ -1590,27 +1632,27 @@ function PermissionCard({ platform }: { platform: string }) {
       <div className="button-row">
         {status && status.microphone !== "authorized" && (
           <button className="primary" onClick={() => void requestMic()}>
-            请求麦克风授权
+            {t.settings.requestMic}
           </button>
         )}
         {isMac && status && !status.screenRecording && (
           <button className="primary" onClick={() => void requestScreen()}>
-            请求屏幕录制授权
+            {t.settings.requestScreen}
           </button>
         )}
         <button className="ghost" onClick={() => void openPane(PANE_MICROPHONE)}>
-          打开麦克风设置
+          {t.settings.openMicSettings}
         </button>
         {isMac && (
           <button
             className="ghost"
             onClick={() => void openPane(PANE_SCREEN_RECORDING)}
           >
-            打开屏幕录制设置
+            {t.settings.openScreenSettings}
           </button>
         )}
         <button className="ghost" onClick={() => void refresh()}>
-          重新检测
+          {t.settings.redetect}
         </button>
       </div>
 
@@ -1623,6 +1665,7 @@ function PermissionCard({ platform }: { platform: string }) {
 type DownloadProgress = { downloaded: number; total: number };
 
 function UpdateCard({ version }: { version: string | null }) {
+  const { t } = useI18n();
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<UpdateCheck | null>(null);
   // 有签名清单时才拿到这个对象，代表「可以在应用内装」。
@@ -1649,9 +1692,12 @@ function UpdateCard({ version }: { version: string | null }) {
       if (update?.available) {
         setInstallable(update);
         const found = await readNotes();
-        if (!found?.notes.length) setMessage(`发现新版本 ${update.version}，可直接更新。`);
+        if (!found?.notes.length)
+          setMessage(fill(t.settings.foundNew, { version: update.version }));
       } else {
-        setMessage(`已是最新版本 ${version ?? ""}`.trim());
+        setMessage(
+          fill(t.settings.upToDate, { version: version ?? "" }).trim(),
+        );
       }
     } catch (reason) {
       // 清单拿不到（老发布没有签名包、网络不通）：退回只读发布说明，仍然提示去发布页下载。
@@ -1659,9 +1705,9 @@ function UpdateCard({ version }: { version: string | null }) {
       if (!found) {
         setError(String(reason));
       } else if (found.hasUpdate) {
-        setMessage("发现新版本，但这个版本还不能在应用内更新，请到发布页下载。");
+        setMessage(t.settings.newVersionManual);
       } else {
-        setMessage(`已是最新版本 ${found.latest}`);
+        setMessage(fill(t.settings.upToDate, { version: found.latest }));
       }
     } finally {
       setChecking(false);
@@ -1671,7 +1717,7 @@ function UpdateCard({ version }: { version: string | null }) {
   const install = async () => {
     if (!installable) return;
     setError(null);
-    setInstalling("正在下载更新…");
+    setInstalling(t.settings.downloadingUpdate);
     let total = 0;
     let downloaded = 0;
     try {
@@ -1685,14 +1731,14 @@ function UpdateCard({ version }: { version: string | null }) {
           setProgress({ downloaded, total });
         } else if (event.event === "Finished") {
           setProgress(null);
-          setInstalling("正在安装，稍后会重启…");
+          setInstalling(t.settings.installingUpdate);
         }
       });
       await api.restartApp();
     } catch (reason) {
       setInstalling(null);
       setProgress(null);
-      setError(`应用内更新没成功，可以到发布页手动下载：${String(reason)}`);
+      setError(fill(t.settings.updateFailed, { error: String(reason) }));
     }
   };
 
@@ -1714,12 +1760,15 @@ function UpdateCard({ version }: { version: string | null }) {
   return (
     <>
       <div className="card-head">
-        <h2>版本更新</h2>
-        <span className="pill">{installable ? "应用内更新" : "GitHub Releases"}</span>
+        <h2>{t.settings.updateTitle}</h2>
+        <span className="pill">
+          {installable
+            ? t.settings.updatePillInApp
+            : t.settings.updatePillGitHub}
+        </span>
       </div>
       <p className="muted">
-        当前版本 {version ?? "—"}
-        。检查更新只读取发布清单；点「立即更新」才会下载，装完自动重启，不会在后台替换正在运行的应用。
+        {fill(t.settings.updateBody, { version: version ?? "—" })}
       </p>
       <div className="button-row">
         <button
@@ -1727,7 +1776,7 @@ function UpdateCard({ version }: { version: string | null }) {
           onClick={() => void check()}
           disabled={checking || !!installing}
         >
-          {checking ? "正在检查…" : "检查更新"}
+          {checking ? t.settings.checking : t.settings.checkUpdates}
         </button>
         {installable && (
           <button
@@ -1735,7 +1784,8 @@ function UpdateCard({ version }: { version: string | null }) {
             onClick={() => void install()}
             disabled={!!installing}
           >
-            {installing ?? `立即更新到 ${installable.version}`}
+            {installing ??
+              fill(t.settings.updateTo, { version: installable.version })}
           </button>
         )}
         {(result?.hasUpdate || installable) && result?.url && (
@@ -1744,7 +1794,7 @@ function UpdateCard({ version }: { version: string | null }) {
             onClick={() => void openRelease()}
             disabled={!!installing}
           >
-            打开发布页
+            {t.settings.openRelease}
           </button>
         )}
       </div>
@@ -1764,7 +1814,7 @@ function UpdateCard({ version }: { version: string | null }) {
       {latest && (installable || result?.hasUpdate) && (
         <>
           <p className="muted">
-            发现新版本 <strong>{latest}</strong>
+            {t.settings.foundVersion} <strong>{latest}</strong>
           </p>
           {!!result?.notes.length && (
             <ul className="update-notes">
@@ -1783,6 +1833,7 @@ function UpdateCard({ version }: { version: string | null }) {
 }
 
 function VoiceCloneCard() {
+  const { t } = useI18n();
   const [providers, setProviders] = useState<VoiceCloneProvider[]>([]);
   const [clone, setClone] = useState<VoiceCloneSettings | null>(null);
   const [keyStatus, setKeyStatus] = useState<VoiceCloneKeyStatus | null>(null);
@@ -1837,8 +1888,8 @@ function VoiceCloneCard() {
   if (!clone) {
     return (
       <>
-        <h2>我的声音</h2>
-        <p className="muted">正在读取音色设置…</p>
+        <h2>{t.settings.voiceTitle}</h2>
+        <p className="muted">{t.settings.readingVoice}</p>
         {error && <p className="error-text">{error}</p>}
       </>
     );
@@ -1846,10 +1897,10 @@ function VoiceCloneCard() {
 
   const provider = providers.find((item) => item.id === clone.provider);
   const keyText = keyStatus?.saved
-    ? "已保存独立密钥"
+    ? t.settings.voiceKeySaved
     : keyStatus?.reusedFromAi
-      ? "复用同平台 AI 服务的密钥"
-      : "还没有密钥";
+      ? t.settings.voiceKeyReused
+      : t.settings.voiceNoKey;
 
   const patch = (next: VoiceCloneSettings) => {
     setClone(next);
@@ -1862,13 +1913,13 @@ function VoiceCloneCard() {
   const saveKey = async () => {
     const key = keyInput.trim();
     if (!key) return;
-    setBusy("正在保存密钥…");
+    setBusy(t.app.savingKey);
     setError(null);
     try {
       await api.saveVoiceCloneKey(clone.provider, key);
       setKeyInput("");
       setKeyStatus(await api.voiceCloneKeyStatus(clone.provider));
-      setMessage("密钥已保存到 Keychain");
+      setMessage(t.settings.secretSaved);
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -1877,12 +1928,12 @@ function VoiceCloneCard() {
   };
 
   const deleteKey = async () => {
-    setBusy("正在删除密钥…");
+    setBusy(t.app.deletingKey);
     setError(null);
     try {
       await api.deleteVoiceCloneKey(clone.provider);
       setKeyStatus(await api.voiceCloneKeyStatus(clone.provider));
-      setMessage("已删除这个平台的独立密钥");
+      setMessage(t.settings.voiceKeyDeleted);
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -1894,11 +1945,11 @@ function VoiceCloneCard() {
     if (!recording) {
       setError(null);
       setMessage(null);
-      setBusy("正在打开麦克风…");
+      setBusy(t.settings.openingMic);
       try {
         await api.voiceSampleStart();
         setRecording(true);
-        setMessage("正在录制参考朗读，读完后点「停止并复刻」。");
+        setMessage(t.settings.recordingHint);
       } catch (reason) {
         setError(String(reason));
       } finally {
@@ -1906,7 +1957,7 @@ function VoiceCloneCard() {
       }
       return;
     }
-    setBusy("正在上传并复刻音色…");
+    setBusy(t.settings.uploadingClone);
     setError(null);
     try {
       const sample = await api.voiceSampleStop();
@@ -1915,7 +1966,9 @@ function VoiceCloneCard() {
         setMessage(null);
         return;
       }
-      setMessage(`录到 ${sample.seconds.toFixed(1)} 秒，正在复刻…`);
+      setMessage(
+        fill(t.settings.recordedSeconds, { seconds: sample.seconds.toFixed(1) }),
+      );
       const id = await api.voiceCloneEnroll(
         clone.provider,
         sample.path,
@@ -1928,7 +1981,7 @@ function VoiceCloneCard() {
       });
       setVoiceId(id);
       setKeyStatus(await api.voiceCloneKeyStatus(clone.provider));
-      setMessage(`复刻成功：${id}。点「试听我的声音」确认效果。`);
+      setMessage(fill(t.settings.cloneSuccess, { id }));
     } catch (reason) {
       setRecording(false);
       setError(String(reason));
@@ -1944,11 +1997,11 @@ function VoiceCloneCard() {
   };
 
   const preview = async () => {
-    setBusy("正在合成试听…");
+    setBusy(t.settings.synthesizing);
     setError(null);
     try {
       await api.previewCloneVoice(sampleText || null);
-      setMessage("正在播放复刻音色");
+      setMessage(t.settings.playingClone);
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -1959,7 +2012,7 @@ function VoiceCloneCard() {
   return (
     <>
       <div className="card-head">
-        <h2>我的声音</h2>
+        <h2>{t.settings.voiceTitle}</h2>
         <span
           className={`pill ${
             keyStatus?.saved || keyStatus?.reusedFromAi ? "green" : ""
@@ -1968,19 +2021,16 @@ function VoiceCloneCard() {
           {keyText}
         </span>
       </div>
-      <p className="muted">
-        同传时用自己的声音朗读译文：录一段参考朗读上传到云端复刻音色。密钥只写入
-        macOS Keychain，声音样本只留在这台电脑上。
-      </p>
+      <p className="muted">{t.settings.voiceBody}</p>
 
       <Toggle
-        label="用我的声音朗读译文"
-        hint="复刻成功后默认开启；云端合成失败时自动退回系统声音。"
+        label={t.settings.voiceToggle}
+        hint={t.settings.voiceToggleHint}
         checked={clone.enabled}
         onChange={(value) => patch({ ...clone, enabled: value })}
       />
 
-      <Field label="平台">
+      <Field label={t.settings.platform}>
         <select
           value={clone.provider}
           onChange={(event) => {
@@ -1997,7 +2047,7 @@ function VoiceCloneCard() {
         </select>
       </Field>
 
-      <Field label="模型">
+      <Field label={t.settings.model}>
         <select
           value={clone.models[clone.provider] ?? provider?.models[0] ?? ""}
           onChange={(event) =>
@@ -2016,18 +2066,20 @@ function VoiceCloneCard() {
       </Field>
 
       {provider?.keyUrl && (
-        <p className="hint mono">获取密钥：{provider.keyUrl}</p>
+        <p className="hint mono">
+          {fill(t.settings.getKey, { url: provider.keyUrl })}
+        </p>
       )}
 
-      <Field label="API Key">
+      <Field label={t.settings.apiKey}>
         <input
           type="password"
           value={keyInput}
           onChange={(event) => setKeyInput(event.target.value)}
           placeholder={
             keyStatus?.saved
-              ? "已保存，输入新 key 可替换"
-              : "粘贴这个平台的 API Key"
+              ? t.settings.keySavedPlaceholder
+              : t.settings.pastePlatformKey
           }
           spellCheck={false}
         />
@@ -2038,29 +2090,27 @@ function VoiceCloneCard() {
           onClick={saveKey}
           disabled={!!busy || !keyInput.trim()}
         >
-          保存密钥
+          {t.settings.saveKey}
         </button>
         <button
           className="ghost"
           onClick={deleteKey}
           disabled={!!busy || !keyStatus?.saved}
         >
-          删除密钥
+          {t.settings.deleteKey}
         </button>
       </div>
 
-      <Field label="参考朗读文本">
+      <Field label={t.settings.sampleText}>
         <textarea
           value={sampleText}
           onChange={(event) => setSampleText(event.target.value)}
           rows={3}
         />
       </Field>
-      <p className="hint">
-        安静环境下朗读 10~15 秒后点「停止并复刻」，会自动上传并填入音色 ID。
-      </p>
+      <p className="hint">{t.settings.sampleHint}</p>
 
-      <Field label="音色 ID">
+      <Field label={t.settings.voiceId}>
         <input
           value={voiceId}
           onChange={(event) => setVoiceId(event.target.value)}
@@ -2073,7 +2123,7 @@ function VoiceCloneCard() {
               },
             })
           }
-          placeholder="复刻后自动填入，也可粘贴已有音色 ID"
+          placeholder={t.settings.voiceIdPlaceholder}
           spellCheck={false}
         />
       </Field>
@@ -2084,11 +2134,11 @@ function VoiceCloneCard() {
           onClick={enroll}
           disabled={!!busy}
         >
-          {recording ? "停止并复刻" : "录制复刻"}
+          {recording ? t.settings.stopAndClone : t.settings.recordClone}
         </button>
         {recording && (
           <button className="ghost" onClick={cancelRecord} disabled={!!busy}>
-            取消录制
+            {t.settings.cancelRecording}
           </button>
         )}
         <button
@@ -2096,7 +2146,7 @@ function VoiceCloneCard() {
           onClick={preview}
           disabled={!!busy || !voiceId.trim()}
         >
-          试听我的声音
+          {t.settings.previewVoice}
         </button>
       </div>
 
@@ -2116,6 +2166,7 @@ function GlossaryEditor({
   onSave: (term: GlossaryTerm) => void;
   onDelete: (term: string) => void;
 }) {
+  const { t } = useI18n();
   const [term, setTerm] = useState("");
   const [aliases, setAliases] = useState("");
   const [misheard, setMisheard] = useState("");
@@ -2146,25 +2197,25 @@ function GlossaryEditor({
         <input
           value={term}
           onChange={(event) => setTerm(event.target.value)}
-          placeholder="标准写法，例如 会译"
+          placeholder={t.settings.glossaryTermPlaceholder}
         />
         <input
           value={aliases}
           onChange={(event) => setAliases(event.target.value)}
-          placeholder="别名，逗号分隔，例如 汇译、会意"
+          placeholder={t.settings.glossaryAliasesPlaceholder}
           spellCheck={false}
         />
         <input
           value={misheard}
           onChange={(event) => setMisheard(event.target.value)}
-          placeholder="常听错成，逗号分隔"
+          placeholder={t.settings.glossaryMisheardPlaceholder}
           spellCheck={false}
           onKeyDown={(event) => {
             if (event.key === "Enter") add();
           }}
         />
         <button className="primary small" onClick={add} disabled={!term.trim()}>
-          添加
+          {t.common.add}
         </button>
       </div>
 
@@ -2176,12 +2227,12 @@ function GlossaryEditor({
               {[...item.aliases, ...item.misheard].join(" / ") || "—"}
             </span>
             <button className="ghost small" onClick={() => onDelete(item.term)}>
-              删除
+              {t.common.delete}
             </button>
           </div>
         ))}
         {glossary.length === 0 && (
-          <p className="muted">还没有词条。把常听错的名字加进来试试。</p>
+          <p className="muted">{t.settings.glossaryEmpty}</p>
         )}
       </div>
     </div>
@@ -2197,6 +2248,7 @@ function TemplateRow({
   onSave: (template: NoteTemplate) => void;
   onDelete: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(template.name);
   const [focus, setFocus] = useState(template.focus);
@@ -2207,10 +2259,10 @@ function TemplateRow({
         <span className="template-name">{template.name}</span>
         <span className="muted">{template.focus}</span>
         <button className="ghost small" onClick={() => setEditing(true)}>
-          编辑
+          {t.common.edit}
         </button>
         <button className="ghost small" onClick={() => onDelete(template.id)}>
-          删除
+          {t.common.delete}
         </button>
       </div>
     );
@@ -2220,13 +2272,13 @@ function TemplateRow({
       <input
         value={name}
         onChange={(event) => setName(event.target.value)}
-        placeholder="模板名"
+        placeholder={t.settings.templateNamePlaceholder}
       />
       <textarea
         value={focus}
         onChange={(event) => setFocus(event.target.value)}
         rows={2}
-        placeholder="写纪要时最关注什么"
+        placeholder={t.settings.templateFocusPlaceholder}
       />
       <div className="button-row">
         <button
@@ -2236,10 +2288,10 @@ function TemplateRow({
             setEditing(false);
           }}
         >
-          保存
+          {t.common.save}
         </button>
         <button className="ghost small" onClick={() => setEditing(false)}>
-          取消
+          {t.common.cancel}
         </button>
       </div>
     </div>
@@ -2301,19 +2353,20 @@ function InputCheckCard({
   systemAudioError: string | null;
   onToggleSystemAudio: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <section className="card">
       <div className="card-head">
-        <h2>输入检查</h2>
-        <span className="pill">只看电平 · 不保存</span>
+        <h2>{t.settings.inputCheckTitle}</h2>
+        <span className="pill">{t.settings.inputCheckPill}</span>
       </div>
-      <p className="muted">
-        开始会议前想确认声音能不能进来时用；第一次读电脑声音需要在系统设置里允许「屏幕与系统录音」。
-      </p>
+      <p className="muted">{t.settings.inputCheckBody}</p>
 
       <div className="status-row">
-        <span>麦克风</span>
-        <span className="muted">{micOn ? "正在读取" : "未开始"}</span>
+        <span>{t.settings.mic}</span>
+        <span className="muted">
+          {micOn ? t.settings.readingLevel : t.common.notStarted}
+        </span>
       </div>
       <div className={`level-track ${micOn ? "on" : ""}`}>
         <div
@@ -2323,14 +2376,16 @@ function InputCheckCard({
       </div>
       <div className="button-row">
         <button className={micOn ? "ghost" : "primary"} onClick={onToggleMic}>
-          {micOn ? "停止麦克风" : "检查麦克风"}
+          {micOn ? t.settings.stopMic : t.settings.checkMic}
         </button>
       </div>
       {micError && <p className="error-text">{micError}</p>}
 
       <div className="status-row">
-        <span>电脑声音</span>
-        <span className="muted">{systemAudioOn ? "正在读取" : "未开始"}</span>
+        <span>{t.settings.systemAudio}</span>
+        <span className="muted">
+          {systemAudioOn ? t.settings.readingLevel : t.common.notStarted}
+        </span>
       </div>
       <div className={`level-track ${systemAudioOn ? "on" : ""}`}>
         <div
@@ -2343,7 +2398,9 @@ function InputCheckCard({
           className={systemAudioOn ? "ghost" : "primary"}
           onClick={onToggleSystemAudio}
         >
-          {systemAudioOn ? "停止电脑声音" : "检查电脑声音"}
+          {systemAudioOn
+            ? t.settings.stopSystemAudio
+            : t.settings.checkSystemAudio}
         </button>
       </div>
       {systemAudioError && <p className="error-text">{systemAudioError}</p>}
@@ -2369,6 +2426,7 @@ function LocalModelsCard({
   onDownloadModels: (models: string[]) => void;
   onCancelModelDownload: (model: string) => void;
 }) {
+  const { t } = useI18n();
   const [statuses, setStatuses] = useState<ModelFileStatus[]>([]);
 
   const refresh = () => {
@@ -2423,81 +2481,79 @@ function LocalModelsCard({
   return (
     <section className="card">
       <div className="card-head">
-        <h2>本机模型</h2>
+        <h2>{t.settings.modelsTitle}</h2>
         {allReady ? (
-          <span className="pill green">全部就绪</span>
+          <span className="pill green">{t.settings.allReady}</span>
         ) : modelDownload ? (
-          <span className="pill">正在补齐…</span>
+          <span className="pill">{t.settings.filling}</span>
         ) : (
           <button
             className="ghost small"
             disabled={missing.length === 0}
             onClick={() => onDownloadModels(missing)}
           >
-            {`一键补齐${missingBytes > 0 ? ` · 约 ${Math.round(missingBytes / 1_000_000)} MB` : ""}`}
+            {missingBytes > 0
+              ? fill(t.settings.fillAllWithSize, {
+                  size: Math.round(missingBytes / 1_000_000),
+                })
+              : t.settings.fillAll}
           </button>
         )}
       </div>
-      <p className="muted">
-        识别在本机完成。断句与声纹模型随任一识别模型一起下载；会后整场分人的分段模型在第一次用到时自动下载。
-      </p>
+      <p className="muted">{t.settings.modelsBody}</p>
 
-      <Field label="识别模型">
+      <Field label={t.settings.asrModel}>
         <select
           value={settings.asrModel}
           onChange={(event) => onChange({ asrModel: event.target.value })}
         >
-          <option value="sensevoice">
-            SenseVoice（中/英/日/韩/粤，默认）
-          </option>
-          <option value="whisper-base">Whisper Base（多语轻量）</option>
-          <option value="whisper-small">Whisper Small（多语高精度）</option>
+          <option value="sensevoice">{t.settings.sensevoice}</option>
+          <option value="whisper-base">{t.settings.whisperBase}</option>
+          <option value="whisper-small">{t.settings.whisperSmall}</option>
         </select>
       </Field>
 
       {row(settings.asrModel)}
 
       <Toggle
-        label="优先使用国内镜像下载模型"
-        hint="打开时先走 hf-mirror，连不上再回落到 Hugging Face 与 GitHub；关掉则反过来。"
+        label={t.settings.chinaMirror}
+        hint={t.settings.chinaMirrorHint}
         checked={settings.chinaMirror}
         onChange={(value) => onChange({ chinaMirror: value })}
       />
 
       <div className="model-list">
         <h3>
-          断句与声纹 <small>随识别模型补全</small>
+          {t.settings.vadSpeaker} <small>{t.settings.withAsr}</small>
         </h3>
         <div className="model-item">
-          <b>Silero VAD（断句）</b>
+          <b>{t.settings.silero}</b>
           {row("vad")}
         </div>
         <div className="model-item">
-          <b>CAM++（区分发言人）</b>
+          <b>{t.settings.campp}</b>
           {row("speaker")}
         </div>
       </div>
 
       <div className="model-list">
         <h3>
-          会后整场分人 <small>按需下载</small>
+          {t.settings.diarization} <small>{t.settings.onDemand}</small>
         </h3>
         <div className="model-item">
-          <b>pyannote 3.0（分段）</b>
+          <b>{t.settings.pyannote}</b>
           {row("diarization")}
         </div>
       </div>
 
-      <p className="hint">
-        模型不随安装包分发，下载后按固定大小与 SHA-256 校验，文件在数据目录的 models/
-        下。断句或声纹缺失时，单独点一次下载即可补齐。
-      </p>
+      <p className="hint">{t.settings.modelsHint}</p>
     </section>
   );
 }
 
 /// 数据目录：默认在系统位置，也可以搬到别的磁盘；迁移有进度，改完可立刻重启。
 function StorageCard(props: Props) {
+  const { t } = useI18n();
   const [usage, setUsage] = useState<DataUsage | null>(null);
   const [manual, setManual] = useState("");
   const status = props.dataDir;
@@ -2529,47 +2585,54 @@ function StorageCard(props: Props) {
   return (
     <section className="card">
       <div className="card-head">
-        <h2>数据与存储</h2>
-        <span className="pill">{status?.custom ? "自定义目录" : "默认目录"}</span>
+        <h2>{t.settings.storageTitle}</h2>
+        <span className="pill">
+          {status?.custom ? t.settings.customDir : t.settings.defaultDir}
+        </span>
       </div>
-      <p className="muted">
-        设置、会议记录与识别模型都放在这个目录里。换目录会把现有数据复制过去，旧目录保留，可以自行删除。
-      </p>
+      <p className="muted">{t.settings.storageBody}</p>
 
       <div className="status-row">
-        <span>当前目录</span>
-        <span className="mono">{status?.current ?? "读取中…"}</span>
+        <span>{t.settings.currentDir}</span>
+        <span className="mono">
+          {status?.current ?? t.common.reading}
+        </span>
       </div>
       {pending && (
         <div className="status-row">
-          <span>重启后使用</span>
+          <span>{t.settings.afterRestart}</span>
           <span className="mono">{status?.configured}</span>
         </div>
       )}
       {status?.issue && (
         <p className="error-text">
           {status.issue.kind === "missing"
-            ? `选过的目录「${status.issue.requested}」现在访问不到，本次先用默认目录；数据没丢，插好磁盘重启即可接着用。`
-            : `选过的目录「${status.issue.requested}」写不进去（${status.issue.reason}），本次先用默认目录。`}
+            ? fill(t.settings.dirIssueMissing, {
+                path: status.issue.requested,
+              })
+            : fill(t.settings.dirIssueUnwritable, {
+                path: status.issue.requested,
+                reason: status.issue.reason,
+              })}
         </p>
       )}
 
       {usage && (
         <div className="status-rows">
           <div className="status-row">
-            <span>会议记录</span>
+            <span>{t.settings.sessionsUsage}</span>
             <span className="mono">{formatBytes(usage.sessions)}</span>
           </div>
           <div className="status-row">
-            <span>识别模型</span>
+            <span>{t.settings.modelsUsage}</span>
             <span className="mono">{formatBytes(usage.models)}</span>
           </div>
           <div className="status-row">
-            <span>录音</span>
+            <span>{t.settings.recordingsUsage}</span>
             <span className="mono">{formatBytes(usage.recordings)}</span>
           </div>
           <div className="status-row">
-            <span>日志与其它</span>
+            <span>{t.settings.logsUsage}</span>
             <span className="mono">
               {formatBytes(usage.logs + usage.other + usage.settings)}
             </span>
@@ -2583,37 +2646,40 @@ function StorageCard(props: Props) {
             <span className="fill" style={{ width: `${percent}%` }} />
           </span>
           <span className="muted">
-            正在复制 {percent.toFixed(0)}% · {formatBytes(migration.copied)} /{" "}
-            {formatBytes(migration.total)}
+            {fill(t.settings.copyingProgress, {
+              percent: percent.toFixed(0),
+              done: formatBytes(migration.copied),
+              total: formatBytes(migration.total),
+            })}
           </span>
         </div>
       )}
 
       <div className="button-row">
         <button className="ghost" disabled={!!busy} onClick={props.onPickDataDir}>
-          {busy ?? "更改目录…"}
+          {busy ?? t.settings.changeDir}
         </button>
         {busy && (
           <button className="ghost" onClick={props.onCancelDataMigration}>
-            取消
+            {t.common.cancel}
           </button>
         )}
         {status?.custom && !busy && (
           <button className="ghost" onClick={() => props.onApplyDataDir(null)}>
-            恢复默认
+            {t.settings.restoreDefault}
           </button>
         )}
         {pending && (
           <button className="ghost" onClick={props.onRestartApp}>
-            重启会译
+            {t.settings.restartApp}
           </button>
         )}
         <button className="ghost" onClick={props.onOpenDataDir}>
-          打开目录
+          {t.settings.openDir}
         </button>
       </div>
 
-      <Field label="或直接填目录路径（网络盘、对话框里不好点的目录）">
+      <Field label={t.settings.manualPathLabel}>
         <input
           value={manual}
           placeholder="/Volumes/USB/MeetraData"
@@ -2626,21 +2692,18 @@ function StorageCard(props: Props) {
         disabled={!manual.trim() || !!busy}
         onClick={applyManual}
       >
-        使用这个目录
+        {t.settings.useThisDir}
       </button>
 
-      <p className="hint">
-        只能选空文件夹，或一个已有的会译数据目录；复制完需要重启才生效，可以先点上面的「重启会译」。API
-        Key 存在系统钥匙串里，不受影响。
-      </p>
+      <p className="hint">{t.settings.storageHint}</p>
       {props.dataNote && <p className="hint">{props.dataNote}</p>}
       {props.dataError && <p className="error-text">{props.dataError}</p>}
 
       {/* 普通用户不会配 WebDAV / S3，默认收起；需要的人点开就有完整能力。 */}
       <details className="advanced">
         <summary>
-          <span>高级：云备份与跨设备迁移</span>
-          <small>默认关闭，需要自备 WebDAV / S3 或另一台 Mac</small>
+          <span>{t.settings.advanced}</span>
+          <small>{t.settings.advancedHint}</small>
         </summary>
         <div className="advanced-body">
           <SyncCard />

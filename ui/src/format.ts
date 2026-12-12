@@ -1,3 +1,5 @@
+import { copy, fill, LOCALES, type Lang } from "./i18n";
+import type { Copy } from "./i18n/zh";
 import type { Session, TranscriptLine } from "./types";
 
 export function formatClock(seconds: number): string {
@@ -7,22 +9,25 @@ export function formatClock(seconds: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
 }
 
-export function formatDuration(seconds: number): string {
+export function formatDuration(seconds: number, lang: Lang = "zh"): string {
+  const t = copy[lang].common;
   const total = Math.max(0, Math.round(seconds));
-  if (total < 60) return `${total} 秒`;
+  if (total < 60) return fill(t.seconds, { count: total });
   const minutes = Math.floor(total / 60);
   const hours = Math.floor(minutes / 60);
   if (hours > 0) {
     const rest = minutes % 60;
-    return rest > 0 ? `${hours} 小时 ${rest} 分` : `${hours} 小时`;
+    return rest > 0
+      ? fill(t.hoursMinutes, { hours, minutes: rest })
+      : fill(t.hours, { count: hours });
   }
-  return `${minutes} 分`;
+  return fill(t.minutes, { count: minutes });
 }
 
-export function formatDate(iso: string): string {
+export function formatDate(iso: string, lang: Lang = "zh"): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString("zh-CN", {
+  return date.toLocaleString(LOCALES[lang], {
     year: "numeric",
     month: "numeric",
     day: "numeric",
@@ -69,10 +74,14 @@ export function voiceNumbersFromLines(
   return new Map(ordered.map(([voice], position) => [voice, position + 1]));
 }
 
-export function speakerLabel(line: TranscriptLine, session: Session | null): string {
-  if (line.speaker === "me") return "你";
+export function speakerLabel(
+  line: TranscriptLine,
+  session: Session | null,
+  t: Copy = copy.zh,
+): string {
+  if (line.speaker === "me") return t.common.you;
   // 线下会议里没有「对方」这个角色，认不出的声音就叫发言人。
-  const unknown = session?.mode === "Room" ? "发言人" : "对方";
+  const unknown = session?.mode === "Room" ? t.common.speaker : t.common.other;
   if (line.voice == null) return unknown;
   const numbers = voiceNumbers(session);
   const number = numbers.get(line.voice);
@@ -83,8 +92,11 @@ export function speakerLabel(line: TranscriptLine, session: Session | null): str
     (session?.voiceNames?.[key] ?? "").trim() ||
     (session?.voiceGuesses?.[key]?.name ?? "").trim();
   const mode = session?.speakerDisplay ?? "Name";
-  const numberLabel = `发言人 ${number}`;
+  const numberLabel = fill(t.common.speakerN, { number });
   if (mode === "NumberOnly") return numberLabel;
-  if (mode === "NameWithNumber") return name ? `${name}（${numberLabel}）` : numberLabel;
+  if (mode === "NameWithNumber")
+    return name
+      ? fill(t.common.nameWithLabel, { name, label: numberLabel })
+      : numberLabel;
   return name || numberLabel;
 }

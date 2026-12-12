@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { voiceNumbersFromLines } from "./format";
+import { fill, useI18n } from "./i18n";
 import {
   counterpartLanguage,
   languageLabel,
@@ -161,6 +162,7 @@ export function LiveView({
   onSnapshot,
   onDismissError,
 }: Props) {
+  const { t } = useI18n();
   const running = state === "listening";
   const paused = state === "paused";
   const active = running || paused;
@@ -174,11 +176,14 @@ export function LiveView({
   const tagOf = (line: TranscriptLine): { text: string; tone: string } => {
     if (!room) {
       return line.speaker === "me"
-        ? { text: "麦克风", tone: "me" }
-        : { text: "电脑", tone: "them" };
+        ? { text: t.live.mic, tone: "me" }
+        : { text: t.live.computer, tone: "them" };
     }
     const number = line.voice == null ? undefined : numbers?.get(line.voice);
-    return { text: number ? `发言人 ${number}` : "发言人", tone: "them" };
+    return {
+      text: number ? fill(t.common.speakerN, { number }) : t.common.speaker,
+      tone: "them",
+    };
   };
 
   return (
@@ -187,23 +192,31 @@ export function LiveView({
         <div>
           <p className="live-eyebrow">
             <Sparkles size={12} />
-            实时面板
+            {t.live.eyebrow}
           </p>
-          <h1>{active ? "正在收听" : "准备好，就开始"}</h1>
+          <h1>{active ? t.live.titleActive : t.live.titleIdle}</h1>
           <p className="live-sub">
             {active
               ? room
-                ? "麦克风里的每个人按声音分开，逐字稿实时写入会议记录。"
-                : "电脑里的声音和麦克风会分别识别，逐字稿实时写入会议记录。"
-              : "电脑里播放的声音和你的麦克风会一起听，结束后自动生成纪要与待办。"}
+                ? t.live.subActiveRoom
+                : t.live.subActiveOnline
+              : t.live.subIdle}
           </p>
         </div>
         <div className="live-status">
           <span
             className={`live-dot ${running ? "on" : paused ? "paused" : ""}`}
           />
-          <span>{running ? "收听中" : paused ? "已暂停" : "待机"}</span>
-          {active && room && <span className="live-mode-tag">线下多人</span>}
+          <span>
+            {running
+              ? t.live.statusListening
+              : paused
+                ? t.live.statusPaused
+                : t.live.statusIdle}
+          </span>
+          {active && room && (
+            <span className="live-mode-tag">{t.live.roomTag}</span>
+          )}
           {active && <b className="live-clock">{clock(elapsed)}</b>}
         </div>
       </header>
@@ -213,7 +226,7 @@ export function LiveView({
           {!room && (
             <ChannelChip
               icon={Monitor}
-              label="电脑声音"
+              label={t.live.systemAudio}
               tone="indigo"
               on={channelsLive}
               level={systemAudioLevel}
@@ -221,14 +234,14 @@ export function LiveView({
           )}
           <ChannelChip
             icon={Mic2}
-            label={room ? "麦克风 · 多人" : "麦克风"}
+            label={room ? t.live.micMulti : t.live.mic}
             tone="mint"
             on={channelsLive && micEnabled}
             level={micLevel}
           />
           <span className="live-channels-state">
             <Captions size={13} />
-            {translationOn ? "字幕翻译开" : "只记原文"}
+            {translationOn ? t.live.translationOn : t.live.sourceOnly}
           </span>
         </div>
       )}
@@ -236,17 +249,15 @@ export function LiveView({
       {error && (
         <div className="banner error live-banner">
           <span>{error}</span>
-          <button onClick={onDismissError}>关闭</button>
+          <button onClick={onDismissError}>{t.common.close}</button>
         </div>
       )}
 
       {!active && modelMissing && (
         <section className="card live-model">
           <div>
-            <h2>先下载识别模型</h2>
-            <p className="muted">
-              逐字稿在本机识别，第一次用需要先下载模型；下载完就能开始会议，之后不用再等。
-            </p>
+            <h2>{t.live.needModelTitle}</h2>
+            <p className="muted">{t.live.needModelBody}</p>
           </div>
           <ModelDownloadRow
             model={model}
@@ -263,26 +274,24 @@ export function LiveView({
 
       {!active && lines.length === 0 ? (
         <div className="live-hero">
-          <div className="segmented" role="group" aria-label="会议形式">
+          <div className="segmented" role="group" aria-label={t.live.modeLabel}>
             <button
               type="button"
               className={mode === "Online" ? "active" : ""}
               onClick={() => onModeChange("Online")}
             >
-              线上会议
+              {t.live.onlineMeeting}
             </button>
             <button
               type="button"
               className={mode === "Room" ? "active" : ""}
               onClick={() => onModeChange("Room")}
             >
-              线下多人
+              {t.live.roomMeeting}
             </button>
           </div>
           <p className="live-mode-hint">
-            {room
-              ? "大家共用一支麦克风：按声音区分发言人，不采集电脑声音。"
-              : "线上会议：电脑里的声音算「对方」，麦克风里的你算「我」。"}
+            {room ? t.live.roomHint : t.live.onlineHint}
           </p>
           <button
             className="live-start"
@@ -291,10 +300,10 @@ export function LiveView({
           >
             <Mic size={16} />
             {modelMissing
-              ? "先下载识别模型"
+              ? t.live.downloadFirst
               : busy
-                ? "正在加载识别模型…"
-                : "开始会议"}
+                ? t.live.loadingModel
+                : t.live.startMeeting}
           </button>
         </div>
       ) : active ? (
@@ -305,18 +314,18 @@ export function LiveView({
             onClick={() => onPause(running)}
           >
             {running ? <Pause size={14} /> : <Play size={14} />}
-            {running ? "暂停" : "继续"}
+            {running ? t.live.pause : t.live.resume}
           </button>
           <button className="ghost" disabled={busy} onClick={onStop}>
             <Square size={12} />
-            停止并保存
+            {t.live.stopSave}
           </button>
           <button
             className={`ghost ${micEnabled ? "" : "off"}`}
             onClick={onToggleMic}
           >
             {micEnabled ? <Mic2 size={14} /> : <MicOff size={14} />}
-            {micEnabled ? "麦克风开" : "麦克风关"}
+            {micEnabled ? t.live.micOn : t.live.micOff}
           </button>
           <button
             className="ghost"
@@ -324,7 +333,7 @@ export function LiveView({
             onClick={onSnapshot}
           >
             <Camera size={14} />
-            {snapshotBusy ? "选区截图…" : "截图插入"}
+            {snapshotBusy ? t.live.regionCapturing : t.live.insertSnapshot}
           </button>
         </div>
       ) : null}
@@ -347,7 +356,10 @@ export function LiveView({
         <div className="live-snips">
           {snapshots.map((snapshot) => (
             <figure key={snapshot.id} className="live-snip">
-              <img src={snapshot.url} alt={`截图 ${clock(snapshot.t)}`} />
+              <img
+                src={snapshot.url}
+                alt={fill(t.live.snapshotAlt, { time: clock(snapshot.t) })}
+              />
               <figcaption>{clock(snapshot.t)}</figcaption>
             </figure>
           ))}
@@ -361,13 +373,13 @@ export function LiveView({
           className={tab === "transcript" ? "active" : ""}
           onClick={() => setTab("transcript")}
         >
-          逐字稿
+           {t.live.tabTranscript}
         </button>
         <button
           className={tab === "notes" ? "active" : ""}
           onClick={() => setTab("notes")}
         >
-          纪要
+           {t.live.tabNotes}
         </button>
       </div>
 
@@ -381,7 +393,7 @@ export function LiveView({
               )}
               {notes.topics.length > 0 && (
                 <section>
-                  <h3>议题</h3>
+                  <h3>{t.notes.topics}</h3>
                   {notes.topics.map((topic) => (
                     <div className="live-note-topic" key={topic.start + topic.title}>
                       <b>
@@ -415,7 +427,7 @@ export function LiveView({
               ))}
               {notes.conclusions.length > 0 && (
                 <section>
-                  <h3>结论</h3>
+                  <h3>{t.notes.conclusions}</h3>
                   <ul>
                     {notes.conclusions.map((item, index) => (
                       <li key={index}>{item.text}</li>
@@ -425,7 +437,7 @@ export function LiveView({
               )}
               {notes.todos.length > 0 && (
                 <section>
-                  <h3>待办</h3>
+                  <h3>{t.notes.todos}</h3>
                   <ul>
                     {notes.todos.map((item, index) => (
                       <li key={index}>
@@ -439,7 +451,7 @@ export function LiveView({
               )}
               {notes.terms.length > 0 && (
                 <section>
-                  <h3>术语</h3>
+                  <h3>{t.notes.terms}</h3>
                   <div className="term-row">
                     {notes.terms.map((term) => (
                       <span className="term" key={term.name}>
@@ -453,9 +465,7 @@ export function LiveView({
             </article>
           ) : (
             <div className="live-empty">
-              {active
-                ? "会议进行中约 45 秒更新一次纪要…"
-                : "这场会议还没有纪要"}
+              {active ? t.live.notesUpdating : t.live.noNotes}
             </div>
           )}
         </div>
@@ -463,7 +473,7 @@ export function LiveView({
         <div className="live-body">
           {lines.length === 0 && partials.length === 0 ? (
             <div className="live-empty">
-              {active ? "在等声音…" : "还没有逐字稿"}
+              {active ? t.live.waitingSound : t.live.noTranscript}
             </div>
           ) : (
             <ol className="live-lines">
@@ -508,10 +518,10 @@ export function LiveView({
                       <Monitor size={11} />
                     )}
                     {room
-                      ? "说话中"
+                      ? t.live.speaking
                       : partial.source === "mic"
-                        ? "麦克风"
-                        : "电脑"}
+                        ? t.live.mic
+                        : t.live.computer}
                   </span>
                   <div>
                     <p>
@@ -558,34 +568,35 @@ function TranslationBar({
   onSpeakTargetChange: (code: string) => void;
   onToggleSpeak: (enabled: boolean) => void;
 }) {
+  const { t } = useI18n();
   const theirLanguage =
     speakTarget === "auto" ? counterpartLanguage(systemLanguage) : speakTarget;
   const notes: string[] = [];
   if (!virtualMicReady) {
-    notes.push(
-      "同传需要虚拟声卡（BlackHole）：装好后会议软件才听得到译文，安装入口在「设置 → 设备与权限」。",
-    );
+    notes.push(t.live.virtualMicMissing);
   }
   if (sameSpokenLanguage(theirLanguage, systemLanguage)) {
-    notes.push("同传目标语言和你的语言相同，对方听到的还是原文；换一门对方语言。");
+    notes.push(t.live.sameLanguage);
   }
   if (active) {
-    notes.push("会中改语言只影响之后的新句子。");
+    notes.push(t.live.midMeetingLanguage);
   }
   return (
-    <section className="translate-bar" aria-label="翻译">
+    <section className="translate-bar" aria-label={t.live.translationAria}>
       <div className="translate-row">
         <span className="translate-what">
-          <b>对方说的</b>
-          <small>译成我的语言</small>
+          <b>{t.live.theirSpeech}</b>
+          <small>{t.live.toMyLanguage}</small>
         </span>
         <select
           className="translate-pick"
-          aria-label="字幕译成"
+          aria-label={t.live.subtitleInto}
           value={target}
           onChange={(event) => onTargetChange(event.target.value)}
         >
-          <option value="auto">跟随系统 · {languageLabel(systemLanguage)}</option>
+          <option value="auto">
+            {fill(t.live.followSystem, { lang: languageLabel(systemLanguage) })}
+          </option>
           {LANGUAGES.map((language) => (
             <option key={language.code} value={language.code}>
               {language.label}
@@ -599,23 +610,27 @@ function TranslationBar({
             checked={translationOn}
             onChange={(event) => onTranslationChange(event.target.checked)}
           />
-          <span>{translationOn ? "字幕翻译" : "只记原文"}</span>
+          <span>
+            {translationOn ? t.live.subtitleTranslation : t.live.sourceOnly}
+          </span>
         </label>
       </div>
 
       <div className="translate-row">
         <span className="translate-what">
-          <b>我说的</b>
-          <small>按住右 ⌥ 说</small>
+          <b>{t.live.mySpeech}</b>
+          <small>{t.live.holdRightOption}</small>
         </span>
         <select
           className="translate-pick"
-          aria-label="同传译成"
+          aria-label={t.live.interpretInto}
           value={speakTarget}
           onChange={(event) => onSpeakTargetChange(event.target.value)}
         >
           <option value="auto">
-            自动 · {languageLabel(counterpartLanguage(systemLanguage))}
+            {fill(t.live.autoWithLang, {
+              lang: languageLabel(counterpartLanguage(systemLanguage)),
+            })}
           </option>
           {LANGUAGES.map((language) => (
             <option key={language.code} value={language.code}>
@@ -631,7 +646,9 @@ function TranslationBar({
             disabled={!virtualMicReady}
             onChange={(event) => onToggleSpeak(event.target.checked)}
           />
-          <span>{speakEnabled ? "同传开" : "同传关"}</span>
+          <span>
+            {speakEnabled ? t.live.interpretOn : t.live.interpretOff}
+          </span>
         </label>
       </div>
 

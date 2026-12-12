@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
+import { fill, useI18n } from "./i18n";
 import type { ModelFileStatus } from "./types";
 
 export function formatBytes(bytes: number): string {
@@ -29,6 +30,7 @@ export function ModelDownloadRow({
   onDownload,
   onCancel,
 }: Props) {
+  const { t } = useI18n();
   const [status, setStatus] = useState<ModelFileStatus | null>(null);
 
   const refresh = () => {
@@ -71,18 +73,22 @@ export function ModelDownloadRow({
       <div className="model-row-head">
         {status?.ready ? (
           <span className="pill green">
-            已就绪 · {formatBytes(status.totalBytes)}
+            {fill(t.modelRow.ready, { size: formatBytes(status.totalBytes) })}
           </span>
         ) : (
           <span className="muted">
             {connecting
-              ? "正在连接下载源"
+              ? t.modelRow.connecting
               : active
-                ? "下载中"
-                : "未下载"}
-            {status ? ` · 共 ${formatBytes(status.totalBytes)}` : ""}
+                ? t.modelRow.downloading
+                : t.modelRow.notDownloaded}
+            {status
+              ? fill(t.modelRow.total, { size: formatBytes(status.totalBytes) })
+              : ""}
             {status && status.verifiedBytes > 0 && !active
-              ? `（已下载 ${formatBytes(status.verifiedBytes)}）`
+              ? fill(t.modelRow.downloaded, {
+                  size: formatBytes(status.verifiedBytes),
+                })
               : ""}
           </span>
         )}
@@ -92,7 +98,7 @@ export function ModelDownloadRow({
             onClick={() => onCancel?.(model)}
             disabled={!onCancel}
           >
-            取消下载
+            {t.modelRow.cancel}
           </button>
         ) : status?.ready ? null : (
           <button
@@ -100,7 +106,7 @@ export function ModelDownloadRow({
             onClick={() => onDownload?.(model)}
             disabled={!onDownload}
           >
-            下载模型
+            {t.modelRow.download}
           </button>
         )}
       </div>

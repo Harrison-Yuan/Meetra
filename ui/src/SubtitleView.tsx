@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
+import { useI18n } from "./i18n";
 import type { SubtitlePayload, SubtitleStyle } from "./types";
 
 /**
@@ -8,6 +9,7 @@ import type { SubtitlePayload, SubtitleStyle } from "./types";
  * 只负责显示，收到 `subtitle` 事件就换文字，会议结束后清空。
  */
 export function SubtitleView() {
+  const { t } = useI18n();
   const [style, setStyle] = useState<SubtitleStyle>({
     fontSize: 26,
     opacity: 1,
@@ -46,7 +48,7 @@ export function SubtitleView() {
   return (
     <div className="subtitle-root">
       {empty ? (
-        <div className="subtitle-hint">会译字幕 · 会议开始时出现在这里</div>
+        <div className="subtitle-hint">{t.subtitle.hint}</div>
       ) : (
         <div
           className="subtitle-card"

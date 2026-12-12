@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { formatClock, formatDuration } from "./format";
+import { fill, resolveLang, useI18n } from "./i18n";
+import type { Copy } from "./i18n/zh";
 import { LiveView } from "./LiveView";
 import { RecordsView } from "./RecordsView";
 import { SetupView } from "./SetupView";
@@ -73,7 +75,7 @@ function newProvider(preset: ProviderPreset | undefined): AiProvider | null {
 }
 
 /** 结果卡和「复制纪要」共用一份 Markdown；没有纪要时退回逐字稿。 */
-function sessionMarkdown(session: Session): string {
+function sessionMarkdown(session: Session, t: Copy): string {
   const notes = session.notes;
   if (!notes) {
     return [
@@ -88,11 +90,11 @@ function sessionMarkdown(session: Session): string {
   if (notes.summary) parts.push(notes.summary);
   if (notes.topics.length > 0) {
     parts.push(
-      "## 议题\n" +
+      `## ${t.notes.topics}\n` +
         notes.topics
           .map(
             (topic) =>
-              `- ${formatClock(topic.start)} ${topic.title}${topic.summary ? `：${topic.summary}` : ""}`,
+              `- ${formatClock(topic.start)} ${topic.title}${topic.summary ? `: ${topic.summary}` : ""}`,
           )
           .join("\n"),
     );
@@ -115,13 +117,13 @@ function sessionMarkdown(session: Session): string {
           .join("\n"),
     );
   };
-  block("结论", notes.conclusions);
-  block("待办", notes.todos);
+  block(t.notes.conclusions, notes.conclusions);
+  block(t.notes.todos, notes.todos);
   if (notes.terms.length > 0) {
     parts.push(
-      "## 术语\n" +
+      `## ${t.notes.terms}\n` +
         notes.terms
-          .map((term) => `- ${term.name}${term.note ? `：${term.note}` : ""}`)
+          .map((term) => `- ${term.name}${term.note ? `: ${term.note}` : ""}`)
           .join("\n"),
     );
   }
@@ -129,6 +131,7 @@ function sessionMarkdown(session: Session): string {
 }
 
 export function App() {
+  const { lang, t, setLang } = useI18n();
   // 打开就停在实时面板：开会是最高频的动作，不该先去历史列表里找入口。
   const [view, setView] = useState<View>("live");
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -294,6 +297,16 @@ export function App() {
     })();
   }, [loadWorkspace]);
 
+  // 界面语言：设置里选了具体语言就用它；「跟随系统」按系统首选语言解析。
+  useEffect(() => {
+    if (!settings) return;
+    const next = resolveLang(
+      settings.uiLanguage,
+      info?.systemLanguage ?? navigator.language,
+    );
+    if (next !== lang) setLang(next);
+  }, [settings?.uiLanguage, info?.systemLanguage, lang, setLang, settings]);
+
   // 改动即保存：防抖 400ms，拖滑块时不会每一帧都写盘。第一次加载不算改动。
   useEffect(() => {
     if (!settings) return;
@@ -450,7 +463,7 @@ export function App() {
       listen<MeetingEndedPayload>("meeting-ended", () => {
         setPartials([]);
         setSnapshots([]);
-        setMessage("会议已保存");
+        setMessage(t.app.meetingSaved);
         api
           .refreshSessions()
           .then(setSessions)
@@ -481,7 +494,7 @@ export function App() {
             }
           })
           .catch(() => {});
-        setMessage("会议纪要已生成");
+        setMessage(t.app.notesReady);
       }),
     );
     add(
@@ -501,7 +514,7 @@ export function App() {
             }
           })
           .catch(() => {});
-        setMessage(`整场重新分人完成：${event.payload.speakers} 个声音`);
+        setMessage(fill(t.app.rediarized, { count: event.payload.speakers }));
       }),
     );
 
@@ -523,16 +536,16 @@ export function App() {
         downloadQueue.current = [];
         setModelNotes((previous) => ({
           ...previous,
-          [model]: cancelled ? "已取消下载" : failure,
+          [model]: cancelled ? t.app.modelCancelled : failure,
         }));
         if (!cancelled) setError(failure);
         return;
       }
-      setModelNotes((previous) => ({ ...previous, [model]: "模型已下载并通过校验" }));
+      setModelNotes((previous) => ({ ...previous, [model]: t.app.modelVerified }));
       const next = downloadQueue.current.shift();
       if (next) beginDownload.current(next);
     },
-    [],
+    [t],
   );
 
   const beginModelDownload = useCallback(
@@ -592,9 +605,9 @@ export function App() {
 
   const cancelModelDownload = useCallback((model: string) => {
     downloadQueue.current = [];
-    setModelNotes((previous) => ({ ...previous, [model]: "正在取消…" }));
+    setModelNotes((previous) => ({ ...previous, [model]: t.app.modelCancelling }));
     api.cancelModelDownload().catch(() => {});
-  }, []);
+  }, [t]);
 
   // 保留录音 + 声纹分人才会用到分段模型；条件满足就提前下载，避免会后才发现缺模型。
   useEffect(() => {
@@ -651,8 +664,8 @@ export function App() {
         );
         setMessage(
           event.payload === "diarization"
-            ? "会后分人模型没下载成功，本次未重新分人；可在「设置 → 常规 → 本机模型」重试。"
-            : "模型下载失败，可在「设置 → 常规 → 本机模型」重试。",
+            ? t.app.diarizationFailed
+            : t.app.modelFailed,
         );
         refresh();
       }),
@@ -662,7 +675,7 @@ export function App() {
       disposed = true;
       stops.forEach((stop) => stop());
     };
-  }, [finishModelDownload]);
+  }, [finishModelDownload, t]);
 
   useEffect(() => {
     if (meeting.state !== "listening") return;
@@ -769,15 +782,19 @@ export function App() {
         .pttRelease()
         .then((result) => {
           if (!result) {
-            setMessage("没有听到内容");
+            setMessage(t.app.noSpeech);
             return;
           }
           if (result.spoke) {
-            setMessage(`同传：${result.translation ?? result.source}`);
+            setMessage(
+              fill(t.app.interpretSpoken, {
+                text: result.translation ?? result.source,
+              }),
+            );
           } else if (!result.translation) {
-            setMessage(`翻译失败，未朗读：${result.source}`);
+            setMessage(fill(t.app.interpretNotSpoken, { text: result.source }));
           } else {
-            setMessage(`识别：${result.source}`);
+            setMessage(fill(t.app.interpreted, { text: result.source }));
           }
         })
         .catch((reason) => setError(readError(reason)));
@@ -801,7 +818,7 @@ export function App() {
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", blur);
     };
-  }, []);
+  }, [t]);
 
   // 全局右 Option（原生 event tap）：任意前台应用里按住说话。
   useEffect(() => {
@@ -825,15 +842,21 @@ export function App() {
           .pttRelease()
           .then((result) => {
             if (!result) {
-              setMessage("没有听到内容");
+              setMessage(t.app.noSpeech);
               return;
             }
             if (result.spoke) {
-              setMessage(`同传：${result.translation ?? result.source}`);
+              setMessage(
+                fill(t.app.interpretSpoken, {
+                  text: result.translation ?? result.source,
+                }),
+              );
             } else if (!result.translation) {
-              setMessage(`翻译失败，未朗读：${result.source}`);
+              setMessage(
+                fill(t.app.interpretNotSpoken, { text: result.source }),
+              );
             } else {
-              setMessage(`识别：${result.source}`);
+              setMessage(fill(t.app.interpreted, { text: result.source }));
             }
           })
           .catch((reason) => setError(readError(reason)));
@@ -848,7 +871,7 @@ export function App() {
       disposed = true;
       unlisten?.();
     };
-  }, []);
+  }, [t]);
 
   // 把音频/视频拖进窗口直接导入。
   useEffect(() => {
@@ -866,7 +889,7 @@ export function App() {
             setDropActive(false);
             const path = payload.paths.find((item) => MEDIA_PATTERN.test(item));
             if (!path) {
-              setError("拖进来的不是音频或视频文件");
+              setError(t.app.dropNotMedia);
               return;
             }
             void importFile(path);
@@ -884,7 +907,7 @@ export function App() {
     };
     // importFile 只依赖稳定的 setter 和 api，不需要重新注册。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [t]);
 
   const patchSettings = (patch: Partial<AppSettings>) => {
     setSettings((previous) =>
@@ -958,7 +981,7 @@ export function App() {
     try {
       const created = await api.createDemoSession();
       await refresh(created.id);
-      setMessage("示例会议已创建");
+      setMessage(t.app.demoCreated);
     } catch (reason) {
       setError(readError(reason));
     } finally {
@@ -967,7 +990,7 @@ export function App() {
   };
 
   const requireDraft = (): AiProvider => {
-    if (!providerDraft) throw new Error("还没有设置 AI 服务");
+    if (!providerDraft) throw new Error(t.app.noProvider);
     return providerDraft;
   };
 
@@ -983,14 +1006,14 @@ export function App() {
     try {
       const provider = requireDraft();
       if (!keyInput.trim()) {
-        setError("先粘贴 API Key");
+        setError(t.app.pasteKeyFirst);
         return;
       }
-      setBusy("正在保存密钥…");
+      setBusy(t.app.savingKey);
       await api.saveProviderKey(provider.id, keyInput.trim());
       setHasKey(true);
       setKeyInput("");
-      setMessage("密钥已保存到 macOS Keychain");
+      setMessage(t.app.keySaved);
     } catch (reason) {
       setError(readError(reason));
     } finally {
@@ -1001,10 +1024,10 @@ export function App() {
   const deleteKey = async () => {
     try {
       const provider = requireDraft();
-      setBusy("正在删除密钥…");
+      setBusy(t.app.deletingKey);
       await api.deleteProviderKey(provider.id);
       setHasKey(false);
-      setMessage("密钥已删除");
+      setMessage(t.app.keyDeleted);
     } catch (reason) {
       setError(readError(reason));
     } finally {
@@ -1015,10 +1038,10 @@ export function App() {
   const checkProvider = async () => {
     try {
       const provider = requireDraft();
-      setBusy("正在检查连接…");
+      setBusy(t.app.checkingConnection);
       await ensureKey(provider);
       await api.checkProvider(provider);
-      setMessage("连接成功，模型和密钥都可用");
+      setMessage(t.app.connectionOk);
     } catch (reason) {
       setError(readError(reason));
     } finally {
@@ -1029,12 +1052,12 @@ export function App() {
   const fetchModels = async () => {
     try {
       const provider = requireDraft();
-      setBusy("正在获取模型列表…");
+      setBusy(t.app.fetchingModels);
       await ensureKey(provider);
       const list = await api.fetchModels(provider);
       setModels(list);
       if (list[0]) patchProvider({ model: list[0] });
-      setMessage(`获取到 ${list.length} 个模型`);
+      setMessage(fill(t.app.modelsFetched, { count: list.length }));
     } catch (reason) {
       setError(readError(reason));
     } finally {
@@ -1162,7 +1185,7 @@ export function App() {
       setPartials([]);
       setSnapshots([]);
       setView("live");
-      setMessage("会议已开始");
+      setMessage(t.app.meetingStarted);
     } catch (reason) {
       setMeetingError(readError(reason));
       setView("live");
@@ -1205,7 +1228,7 @@ export function App() {
           setResult({ session: latest, elapsed });
         }
       } else {
-        setMessage("没有听到内容，未保存会议");
+        setMessage(t.app.nothingSaved);
       }
     } catch (reason) {
       setMeetingError(readError(reason));
@@ -1219,8 +1242,8 @@ export function App() {
   const copyResult = () => {
     if (!result) return;
     navigator.clipboard
-      .writeText(sessionMarkdown(result.session))
-      .then(() => setMessage("纪要已复制"))
+      .writeText(sessionMarkdown(result.session, t))
+      .then(() => setMessage(t.app.notesCopied))
       .catch((reason) => setError(readError(reason)));
   };
 
@@ -1230,9 +1253,7 @@ export function App() {
       const exported = await api.exportSession(result.session.id, format);
       setExportPath(exported.path);
       setMessage(
-        format === "html"
-          ? "分享页已导出到下载文件夹"
-          : "已导出到下载文件夹",
+        format === "html" ? t.app.shareExported : t.app.exported,
       );
     } catch (reason) {
       setError(readError(reason));
@@ -1264,10 +1285,10 @@ export function App() {
         ...previous,
         { id: created.snapshot.id, t: created.snapshot.t, url },
       ]);
-      setMessage("截图已插入这场会议");
+      setMessage(t.app.snapshotInserted);
     } catch (reason) {
       const text = readError(reason);
-      if (text.includes("取消")) setMessage("已取消截图");
+      if (text.includes("取消")) setMessage(t.app.snapshotCancelled);
       else setError(text);
     } finally {
       setSnapshotBusy(false);
@@ -1320,7 +1341,7 @@ export function App() {
   const applyDataDir = async (path: string | null) => {
     setDataError(null);
     setDataNote(null);
-    setDataBusy(path ? "正在复制数据…" : "正在恢复默认…");
+    setDataBusy(path ? t.app.copyingData : t.app.restoringDefault);
     try {
       setDataNote(await api.setDataDir(path));
       refreshDataDir();
@@ -1343,7 +1364,7 @@ export function App() {
   };
 
   const cancelDataMigration = () => {
-    setDataBusy("正在取消迁移…");
+    setDataBusy(t.app.cancellingMigration);
     api.cancelDataMigration().catch(() => {});
   };
 
@@ -1374,7 +1395,7 @@ export function App() {
     try {
       await api.setDefaultInput(target);
       setPreviousInput(devices?.defaultInput ?? null);
-      setMessage(`默认输入已切到 ${target}`);
+      setMessage(fill(t.app.defaultInputSwitched, { name: target }));
       await refreshDevices();
     } catch (reason) {
       setError(readError(reason));
@@ -1385,7 +1406,7 @@ export function App() {
     if (!previousInput) return;
     try {
       await api.setDefaultInput(previousInput);
-      setMessage(`默认输入已恢复到 ${previousInput}`);
+      setMessage(fill(t.app.defaultInputRestored, { name: previousInput }));
       setPreviousInput(null);
       await refreshDevices();
     } catch (reason) {
@@ -1397,11 +1418,7 @@ export function App() {
     try {
       await api.setSpeakEnabled(enabled);
       patchSettings({ speakEnabled: enabled });
-      setMessage(
-        enabled
-          ? "同声传译已打开：默认输入已切到虚拟麦克风"
-          : "同声传译已关闭：默认输入已恢复",
-      );
+      setMessage(enabled ? t.app.speakOn : t.app.speakOff);
       await refreshDevices();
     } catch (reason) {
       setError(readError(reason));
@@ -1414,7 +1431,7 @@ export function App() {
 
   const importFile = async (path: string) => {
     setImporting(true);
-    setMessage("正在导入，第一次会先加载模型…");
+    setMessage(t.app.importing);
     try {
       const summary = await api.importMedia(path);
       const list = await api.refreshSessions();
@@ -1423,11 +1440,16 @@ export function App() {
       setSession(await api.getSession(summary.id));
       setExportPath(null);
       setView("records");
-      setMessage(`已导入 ${summary.displayTitle}，共 ${summary.lineCount} 句`);
+      setMessage(
+        fill(t.app.imported, {
+          title: summary.displayTitle,
+          count: summary.lineCount,
+        }),
+      );
     } catch (reason) {
       const message = readError(reason);
       if (message.includes("导入已取消")) {
-        setMessage("已取消导入");
+        setMessage(t.app.importCancelled);
       } else {
         setError(message);
       }
@@ -1437,7 +1459,7 @@ export function App() {
   };
 
   const cancelImport = () => {
-    setMessage("正在取消导入…");
+    setMessage(t.app.cancellingImport);
     api.cancelImport().catch(() => {});
   };
 
@@ -1455,7 +1477,7 @@ export function App() {
     try {
       const result = await api.exportSession(session.id, format);
       setExportPath(result.path);
-      setMessage("已导出到下载文件夹");
+      setMessage(t.app.exported);
     } catch (reason) {
       setError(readError(reason));
     }
@@ -1472,7 +1494,7 @@ export function App() {
       setSettings((previous) =>
         previous ? { ...previous, defaultTemplateId: copy.id } : previous,
       );
-      setMessage(`已创建模板「${copy.name}」，可以改名字和关注点`);
+      setMessage(fill(t.app.templateCreated, { name: copy.name }));
     } catch (reason) {
       setError(readError(reason));
     }
@@ -1487,7 +1509,7 @@ export function App() {
           ? { ...previous, defaultTemplateId: "general" }
           : previous,
       );
-      setMessage("模板已删除");
+      setMessage(t.app.templateDeleted);
     } catch (reason) {
       setError(readError(reason));
     }
@@ -1497,7 +1519,7 @@ export function App() {
     try {
       const saved = await api.saveTemplate(template);
       setTemplates(await api.listTemplates());
-      setMessage(`模板「${saved.name}」已保存`);
+      setMessage(fill(t.app.templateSaved, { name: saved.name }));
     } catch (reason) {
       setError(readError(reason));
     }
@@ -1506,7 +1528,7 @@ export function App() {
   const saveGlossaryTerm = async (term: GlossaryTerm) => {
     try {
       setGlossary(await api.saveGlossaryTerm(term));
-      setMessage(`词条「${term.term}」已保存`);
+      setMessage(fill(t.app.termSaved, { term: term.term }));
     } catch (reason) {
       setError(readError(reason));
     }
@@ -1515,7 +1537,7 @@ export function App() {
   const deleteGlossaryTerm = async (term: string) => {
     try {
       setGlossary(await api.deleteGlossaryTerm(term));
-      setMessage("词条已删除");
+      setMessage(t.app.termDeleted);
     } catch (reason) {
       setError(readError(reason));
     }
@@ -1579,14 +1601,14 @@ export function App() {
     meeting.state === "listening"
       ? settings?.meetingMode === "Room"
         ? meeting.micEnabled
-          ? "正在听：共用麦克风"
-          : "麦克风已关闭"
+          ? t.meetingLabel.roomMic
+          : t.meetingLabel.micOff
         : meeting.micEnabled
-          ? "正在听：电脑 + 麦克风"
-          : "正在听：电脑"
+          ? t.meetingLabel.onlineBoth
+          : t.meetingLabel.onlineSystem
       : meeting.state === "paused"
-        ? "会议已暂停"
-        : "空闲";
+        ? t.meetingLabel.paused
+        : t.meetingLabel.idle;
 
   // 首次启动：先把权限和识别模型走完，未完成时不进主界面。
   if (settings && !settings.onboardingDone) {
@@ -1611,8 +1633,8 @@ export function App() {
         <div className="brand">
           <img className="brand-mark" src="/meetra.svg" alt="Meetra" />
           <span className="brand-text">
-            <b>会译</b>
-            <small>Meetra</small>
+            <b>{t.app.brand}</b>
+            {lang === "zh" && <small>Meetra</small>}
           </span>
         </div>
 
@@ -1631,10 +1653,10 @@ export function App() {
           )}
           <span className="sidebar-cta-label">
             {meeting.state === "idle"
-              ? "开始会议"
+              ? t.nav.startMeeting
               : meeting.state === "paused"
-                ? "会议已暂停"
-                : "回到实时面板"}
+                ? t.nav.meetingPaused
+                : t.nav.backToLive}
           </span>
           {meeting.state !== "idle" && (
             <b className="sidebar-cta-clock">{formatClock(meetingElapsed)}</b>
@@ -1647,15 +1669,15 @@ export function App() {
             onClick={() => setView("live")}
           >
             <AudioLines className="nav-icon" size={18} />
-            <span>实时面板</span>
-            {meeting.state !== "idle" && <small>收听中</small>}
+            <span>{t.nav.live}</span>
+            {meeting.state !== "idle" && <small>{t.nav.listening}</small>}
           </button>
           <button
             className={`nav-item ${view === "records" ? "active" : ""}`}
             onClick={() => setView("records")}
           >
             <NotebookText className="nav-icon" size={18} />
-            <span>会议记录</span>
+            <span>{t.nav.records}</span>
             <span className="nav-count">{sessions.length}</span>
           </button>
           <button
@@ -1663,14 +1685,14 @@ export function App() {
             onClick={() => setView("todos")}
           >
             <ListTodo className="nav-icon" size={18} />
-            <span>待办中心</span>
+            <span>{t.nav.todos}</span>
           </button>
           <button
             className={`nav-item ${view === "settings" ? "active" : ""}`}
             onClick={() => setView("settings")}
           >
             <SlidersHorizontal className="nav-icon" size={18} />
-            <span>设置</span>
+            <span>{t.nav.settings}</span>
           </button>
         </nav>
 
@@ -1682,11 +1704,13 @@ export function App() {
             <span>{meetingLabel}</span>
           </div>
           <div className="footer-meta">
-            {info ? `${info.platform} · 内核 ${info.version}` : "正在读取…"}
+            {info
+              ? `${info.platform} · ${fill(t.nav.kernel, { version: info.version })}`
+              : t.nav.readingInfo}
           </div>
           <button className="ghost small" onClick={openDataDir}>
             <FolderOpen size={13} />
-            打开数据目录
+            {t.nav.openDataDir}
           </button>
         </div>
       </aside>
@@ -1695,7 +1719,7 @@ export function App() {
         {error && (
           <div className="banner error global">
             <span>{error}</span>
-            <button onClick={() => setError(null)}>关闭</button>
+            <button onClick={() => setError(null)}>{t.common.close}</button>
           </div>
         )}
 
@@ -1703,12 +1727,23 @@ export function App() {
           <div className="banner warn global">
             <span>
               {dataDir.issue.kind === "missing"
-                ? `数据目录「${dataDir.issue.requested}」现在访问不到，已先用默认目录；记录还在那个目录里，没被删。`
-                : `数据目录「${dataDir.issue.requested}」写不进去（${dataDir.issue.reason}），已先用默认目录。`}
+                ? fill(t.banners.dataDirMissing, {
+                    path: dataDir.issue.requested,
+                  })
+                : fill(t.banners.dataDirUnwritable, {
+                    path: dataDir.issue.requested,
+                    reason: dataDir.issue.reason,
+                  })}
             </span>
-            <button onClick={() => void restartApp()}>插好了，重启重试</button>
-            <button onClick={() => void applyDataDir(null)}>改用默认目录</button>
-            <button onClick={() => void pickDataDir()}>选别的目录</button>
+            <button onClick={() => void restartApp()}>
+              {t.banners.retryAfterFix}
+            </button>
+            <button onClick={() => void applyDataDir(null)}>
+              {t.banners.useDefaultDir}
+            </button>
+            <button onClick={() => void pickDataDir()}>
+              {t.banners.pickAnotherDir}
+            </button>
           </div>
         )}
 
@@ -1722,14 +1757,17 @@ export function App() {
           view !== "live" && (
             <div className="banner warn global">
               <span>
-                识别模型还没下载，开始会议前先下载（约{" "}
-                {Math.round(
-                  (modelStates.find((model) => model.id === settings.asrModel)
-                    ?.totalBytes ?? 0) / 1_000_000,
-                )}{" "}
-                MB）。
+                {fill(t.banners.modelMissing, {
+                  size: Math.round(
+                    (modelStates.find(
+                      (model) => model.id === settings.asrModel,
+                    )?.totalBytes ?? 0) / 1_000_000,
+                  ),
+                })}
               </span>
-              <button onClick={() => setView("settings")}>去下载</button>
+              <button onClick={() => setView("settings")}>
+                {t.banners.goDownload}
+              </button>
             </div>
           )}
 
@@ -1738,19 +1776,24 @@ export function App() {
           meetingApps.length > 0 && (
             <div className="banner ok global">
               <span>
-                检测到「{meetingApps[0].name}」
-                {micUsers.some((user) => user.pid === meetingApps[0].pid)
-                  ? " 正在使用麦克风"
-                  : " 正在运行"}
-                ，要开始会议吗？
+                {fill(
+                  micUsers.some((user) => user.pid === meetingApps[0].pid)
+                    ? t.banners.appUsingMic
+                    : t.banners.appRunning,
+                  { name: meetingApps[0].name },
+                )}
               </span>
-              <button onClick={() => void startMeeting()}>开始会议</button>
-              <button onClick={() => setDetectDismissed(true)}>不用</button>
+              <button onClick={() => void startMeeting()}>
+                {t.nav.startMeeting}
+              </button>
+              <button onClick={() => setDetectDismissed(true)}>
+                {t.banners.notNow}
+              </button>
             </div>
           )}
 
         {loading && !settings ? (
-          <div className="loading">正在加载会译…</div>
+          <div className="loading">{t.app.loading}</div>
         ) : view === "live" ? (
           <LiveView
             state={meeting.state}
@@ -1895,15 +1938,21 @@ export function App() {
                 <div>
                   <h2>{result.session.title}</h2>
                   <div className="result-meta">
-                    <span>{formatDuration(result.elapsed)}</span>
-                    <span>{result.session.lines.length} 句</span>
+                    <span>{formatDuration(result.elapsed, lang)}</span>
                     <span>
-                      {result.session.notes ? "纪要已生成" : "纪要生成中…"}
+                      {fill(t.result.sentences, {
+                        count: result.session.lines.length,
+                      })}
+                    </span>
+                    <span>
+                      {result.session.notes
+                        ? t.result.notesGenerated
+                        : t.result.notesGenerating}
                     </span>
                   </div>
                 </div>
                 <button className="ghost small" onClick={closeResult}>
-                  关闭
+                  {t.common.close}
                 </button>
               </div>
 
@@ -1916,7 +1965,7 @@ export function App() {
                   )}
                   {result.session.notes.conclusions.length > 0 && (
                     <div className="result-block">
-                      <h3>结论</h3>
+                      <h3>{t.notes.conclusions}</h3>
                       <ul>
                         {result.session.notes.conclusions
                           .slice(0, 4)
@@ -1928,7 +1977,7 @@ export function App() {
                   )}
                   {result.session.notes.todos.length > 0 && (
                     <div className="result-block">
-                      <h3>待办</h3>
+                      <h3>{t.notes.todos}</h3>
                       <ul>
                         {result.session.notes.todos
                           .slice(0, 4)
@@ -1945,36 +1994,31 @@ export function App() {
                   )}
                 </>
               ) : (
-                <p className="result-pending">
-                  逐字稿已保存；纪要还在生成，生成后会在这里自动补上。没有配置
-                  AI 服务时只保存逐字稿。
-                </p>
+                <p className="result-pending">{t.result.pending}</p>
               )}
 
               <div className="result-actions">
                 <button className="ghost" onClick={openResultTranscript}>
-                  查看逐字稿
+                  {t.result.viewTranscript}
                 </button>
                 <button className="ghost" onClick={openResultTodos}>
-                  去待办
+                  {t.result.goTodos}
                 </button>
                 <button className="ghost" onClick={() => void exportResult("md")}>
-                  导出 Markdown
+                  {t.result.exportMarkdown}
                 </button>
                 <button className="ghost" onClick={() => void exportResult("html")}>
-                  生成分享页
+                  {t.result.makeSharePage}
                 </button>
                 <button className="primary" onClick={copyResult}>
-                  复制纪要
+                  {t.result.copyNotes}
                 </button>
               </div>
             </div>
           </div>
         )}
 
-        {pttOn && (
-          <div className="ptt-badge">同传收音中… 松开右 Option 结束</div>
-        )}
+        {pttOn && <div className="ptt-badge">{t.result.pttBadge}</div>}
 
         {message && (
           <div className="toast">
@@ -1986,8 +2030,8 @@ export function App() {
         {dropActive && (
           <div className="drop-overlay">
             <div className="drop-card">
-              <b>松手导入</b>
-              <span>音频或视频会在本机识别，不上传</span>
+              <b>{t.result.dropTitle}</b>
+              <span>{t.result.dropHint}</span>
             </div>
           </div>
         )}
