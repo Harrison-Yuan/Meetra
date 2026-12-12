@@ -6,6 +6,10 @@
 
 [下载最新版](https://github.com/Harrison-Yuan/Meetra/releases/latest) · [问题反馈](https://github.com/Harrison-Yuan/Meetra/issues) · [开发计划](docs/roadmap.md)
 
+![实时面板](docs/screenshots/live-panel.png)
+
+*实时面板：开始会议前，会议形式、字幕翻译与同声传译都在同一页。*
+
 ## 为什么用会译
 
 - **边开会，边出字幕。** 电脑声音与麦克风两路同时听，整句译文写进记录，正在说的话按秒刷新草稿。
@@ -47,6 +51,18 @@
 ### 上手与 macOS 集成
 
 首次启动只需两步：授权麦克风 / 屏幕录制 →（可选）下载识别模型。菜单栏、全局右 Option、登录启动、单实例、截图插图、系统通知、会议应用与「谁在用麦克风」检测都已接入。
+
+## 界面
+
+### 会议记录与纪要
+
+![会议记录与纪要](docs/screenshots/meeting-records.png)
+
+纪要按模板列出结论、待办和术语，逐字稿保留时间与发言人。
+
+| 双语逐字稿 | 待办中心 |
+| --- | --- |
+| ![双语逐字稿](docs/screenshots/transcript.png) | ![待办中心](docs/screenshots/todo-center.png) |
 
 ## 常用操作
 
