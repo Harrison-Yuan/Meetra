@@ -170,8 +170,10 @@ jobs:
               echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$UPDATER_KEY_PASSWORD"
               echo "UPDATER_ENABLED=true"
             } >> "$GITHUB_ENV"
+            echo "::notice title=updater key::已读到私钥（长度 ${#UPDATER_KEY}）"
           else
             echo "UPDATER_ENABLED=false" >> "$GITHUB_ENV"
+            echo "::warning title=updater key::没读到 TAURI_SIGNING_PRIVATE_KEY，本次不发应用内更新清单"
           fi
 
       - name: Install dependencies
@@ -256,6 +258,8 @@ jobs:
           name: Meetra ${{ env.TAG }}
           draft: false
           prerelease: false
+          # 手动重打同一个 tag 时覆盖同名产物，而不是报资产已存在
+          allow_updates: true
           # 正文 = 自动生成的更新内容 + 共用的下载与安装说明
           body_path: ${{ runner.temp }}/release-notes.md
           files: |

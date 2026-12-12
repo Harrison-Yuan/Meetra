@@ -146,8 +146,10 @@ jobs:
               echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$UPDATER_KEY_PASSWORD"
               echo "UPDATER_ENABLED=true"
             } >> "$GITHUB_ENV"
+            echo "::notice title=updater key::已读到私钥（长度 ${#UPDATER_KEY}）"
           else
             echo "UPDATER_ENABLED=false" >> "$GITHUB_ENV"
+            echo "::warning title=updater key::没读到 TAURI_SIGNING_PRIVATE_KEY，本次不发应用内更新清单"
           fi
 
       # 失败时把日志尾部写进 Job Summary，并把第一条错误作为注解暴露出来。
