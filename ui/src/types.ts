@@ -245,6 +245,15 @@ export interface VoiceInfo {
   name: string;
   guess?: string | null;
   lines: number;
+  /** 这场会议保存了该声音的声纹特征，可以「记住声纹」。 */
+  hasVector: boolean;
+}
+
+/** 跨会议声纹库里的一个人。 */
+export interface VoiceProfileInfo {
+  id: string;
+  name: string;
+  samples: number;
 }
 
 export interface GlossaryTerm {
@@ -297,6 +306,27 @@ export interface MeetingStartedPayload {
 
 export interface MeetingEndedPayload {
   sessionId: string;
+}
+
+/** 检测到会议软件正在通话，提示开始记录。 */
+export interface MeetingDetectPayload {
+  appId: string;
+  name: string;
+}
+
+/** 自动结束倒计时；界面按截止时间每秒刷新。 */
+export interface MeetingEndPendingPayload {
+  /** appLeft：会议软件挂断；silence：很久没人说话。 */
+  reason: "appLeft" | "silence";
+  name: string | null;
+  /** Unix 毫秒。 */
+  deadlineMs: number;
+}
+
+/** 声纹库认出了某个声音。 */
+export interface VoiceGuessPayload {
+  voice: number;
+  name: string;
 }
 
 export interface NotesReadyPayload {
@@ -474,12 +504,6 @@ export interface SubtitlePayload {
 export interface SubtitleStyle {
   fontSize: number;
   opacity: number;
-}
-
-export interface MeetingApp {
-  bundleId: string;
-  name: string;
-  pid: number;
 }
 
 export interface HotkeyPermissions {

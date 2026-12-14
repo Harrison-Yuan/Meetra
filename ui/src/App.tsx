@@ -26,14 +26,14 @@ import type {
   DataDirStatus,
   GlossaryTerm,
   LiveNotesPayload,
+  MeetingDetectPayload,
   MeetingEndedPayload,
-  MeetingApp,
+  MeetingEndPendingPayload,
   MeetingMode,
   MeetingStartedPayload,
   MeetingStatePayload,
   MeetingStatus,
   MicPayload,
-  MicUser,
   MigrateProgress,
   ModelFileStatus,
   ModelProgressPayload,
@@ -48,6 +48,8 @@ import type {
   SessionSummary,
   TranscriptLine,
   VirtualMicInfo,
+  VoiceGuessPayload,
+  VoiceInfo,
 } from "./types";
 
 type View = "records" | "live" | "todos" | "settings";
@@ -128,6 +130,50 @@ function sessionMarkdown(session: Session, t: Copy): string {
     );
   }
   return parts.join("\n\n");
+}
+
+/** 结果卡里的发言人一行：输入名字回车，改名并记住声纹。 */
+function ResultVoiceRow({
+  voice,
+  enrolled,
+  onSave,
+}: {
+  voice: VoiceInfo;
+  enrolled: boolean;
+  onSave: (name: string) => void;
+}) {
+  const { t } = useI18n();
+  const current = (voice.name || voice.guess || "").trim();
+  const [draft, setDraft] = useState(current);
+  useEffect(() => setDraft(current), [current]);
+  const commit = () => {
+    const next = draft.trim();
+    if (next && next !== current) onSave(next);
+  };
+  return (
+    <div className="voice-row">
+      <span className="speaker">
+        {fill(t.common.speakerN, { number: voice.number ?? voice.voice + 1 })}
+      </span>
+      <input
+        className="voice-name"
+        value={draft}
+        placeholder={t.result.nameSpeakersPlaceholder}
+        spellCheck={false}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            commit();
+            (event.target as HTMLInputElement).blur();
+          }
+        }}
+      />
+      {enrolled && (
+        <span className="pill green">{t.records.voiceRemembered}</span>
+      )}
+    </div>
+  );
 }
 
 export function App() {
@@ -217,9 +263,26 @@ export function App() {
   const [exportPath, setExportPath] = useState<string | null>(null);
   const [playing, setPlaying] = useState<ActivePlayback | null>(null);
   const [dropActive, setDropActive] = useState(false);
-  const [meetingApps, setMeetingApps] = useState<MeetingApp[]>([]);
-  const [micUsers, setMicUsers] = useState<MicUser[]>([]);
-  const [detectDismissed, setDetectDismissed] = useState(false);
+  /** 后台检测到的、正在通话的会议软件；点「开始会议」或「不用」后清空。 */
+  const [meetingDetect, setMeetingDetect] =
+    useState<MeetingDetectPayload | null>(null);
+  /** 自动结束倒计时；null 表示没有。 */
+  const [endPending, setEndPending] =
+    useState<MeetingEndPendingPayload | null>(null);
+  const [endSeconds, setEndSeconds] = useState(0);
+  /** 声纹库会中认出的名字：声音编号 → 名字。 */
+  const [liveVoiceNames, setLiveVoiceNames] = useState<Record<number, string>>(
+    {},
+  );
+  /** 已经记住声纹的声音：芯片上打勾。 */
+  const [liveVoiceEnrolled, setLiveVoiceEnrolled] = useState<
+    Record<number, boolean>
+  >({});
+  /** 结果卡里的发言人；名字能对上声纹库的算已记住。 */
+  const [resultVoices, setResultVoices] = useState<VoiceInfo[]>([]);
+  const [resultEnrolled, setResultEnrolled] = useState<Record<number, boolean>>(
+    {},
+  );
   const [snapshots, setSnapshots] = useState<
     Array<{ id: string; t: number; url: string }>
   >([]);
@@ -279,6 +342,28 @@ export function App() {
     if (nextSessions[0]) {
       setSelectedId(nextSessions[0].id);
       setSession(await api.getSession(nextSessions[0].id));
+    }
+  }, []);
+
+  // 结果卡要用：本场有哪些声音，哪些名字已经在声纹库里。
+  const loadResultVoices = useCallback(async (sessionId: string) => {
+    try {
+      const [list, profiles] = await Promise.all([
+        api.sessionVoices(sessionId),
+        api.voiceLibrary(),
+      ]);
+      setResultVoices(list);
+      const known = new Set(
+        profiles.map((profile) => profile.name.trim().toLowerCase()),
+      );
+      const enrolled: Record<number, boolean> = {};
+      for (const voice of list) {
+        const name = (voice.name || voice.guess || "").trim();
+        if (name && known.has(name.toLowerCase())) enrolled[voice.voice] = true;
+      }
+      setResultEnrolled(enrolled);
+    } catch {
+      setResultVoices([]);
     }
   }, []);
 
@@ -406,6 +491,36 @@ export function App() {
     add(
       listen<MeetingStatePayload>("meeting-state", (event) => {
         setMeeting((previous) => ({ ...previous, state: event.payload.state }));
+        if (event.payload.state === "idle") {
+          setEndPending(null);
+          setMeetingDetect(null);
+        }
+      }),
+    );
+    add(
+      listen<MeetingDetectPayload>("meeting-detect", (event) => {
+        setMeetingDetect(event.payload);
+      }),
+    );
+    add(
+      listen<MeetingEndPendingPayload | null>(
+        "meeting-end-pending",
+        (event) => {
+          setEndPending(event.payload);
+        },
+      ),
+    );
+    add(
+      listen<VoiceGuessPayload>("voice-guess", (event) => {
+        setLiveVoiceNames((previous) => ({
+          ...previous,
+          [event.payload.voice]: event.payload.name,
+        }));
+        // 认出来了就说明这个人已经在声纹库里。
+        setLiveVoiceEnrolled((previous) => ({
+          ...previous,
+          [event.payload.voice]: true,
+        }));
       }),
     );
     add(
@@ -421,6 +536,10 @@ export function App() {
         setSnapshots([]);
         setMeetingElapsed(0);
         setMeetingError(null);
+        setMeetingDetect(null);
+        setEndPending(null);
+        setLiveVoiceNames({});
+        setLiveVoiceEnrolled({});
       }),
     );
     add(
@@ -514,6 +633,8 @@ export function App() {
             }
           })
           .catch(() => {});
+        // 整场重分人后声音编号会变，结果卡上的名字也要跟着更新。
+        void loadResultVoices(sessionId);
         setMessage(fill(t.app.rediarized, { count: event.payload.speakers }));
       }),
     );
@@ -709,30 +830,17 @@ export function App() {
     }
   }, [view, micOn, systemAudioOn]);
 
-  // 看有没有正在运行的会议软件，开会前提示一下；顺带查麦克风有没有被它们占用。
+  // 自动结束倒计时：后台只推送截止时间，界面每秒刷新剩余秒数。
   useEffect(() => {
-    if (!settings?.meetingDetectPrompt) {
-      setMeetingApps([]);
-      setMicUsers([]);
-      return;
-    }
-    let disposed = false;
-    const poll = () => {
-      Promise.all([api.meetingApps(), api.micUsage()])
-        .then(([apps, usage]) => {
-          if (disposed) return;
-          setMeetingApps(apps);
-          setMicUsers(usage.users);
-        })
-        .catch(() => {});
-    };
-    poll();
-    const timer = window.setInterval(poll, 20000);
-    return () => {
-      disposed = true;
-      window.clearInterval(timer);
-    };
-  }, [settings?.meetingDetectPrompt]);
+    if (!endPending) return;
+    const tick = () =>
+      setEndSeconds(
+        Math.max(0, Math.ceil((endPending.deadlineMs - Date.now()) / 1000)),
+      );
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [endPending]);
 
   // 播放进度：播完就收起；暂停时留着进度条，方便继续。
   useEffect(() => {
@@ -1173,10 +1281,35 @@ export function App() {
     patchSettings({ speakTarget });
   };
 
+  /** 开会检测提示里的「不用」：这场通话不再提示。 */
+  const dismissMeetingDetect = async () => {
+    if (!meetingDetect) return;
+    const appId = meetingDetect.appId;
+    setMeetingDetect(null);
+    try {
+      await api.dismissMeetingDetect(appId);
+    } catch {
+      // 记不住也无妨：本轮提示已经收起。
+    }
+  };
+
+  /** 自动结束倒计时里的「继续记录」。 */
+  const keepGoingMeeting = async () => {
+    try {
+      await api.keepGoingMeeting();
+      setEndPending(null);
+    } catch (reason) {
+      setMeetingError(readError(reason));
+    }
+  };
+
   const startMeeting = async () => {
     setMeetingBusy(true);
     setMeetingError(null);
     setResult(null);
+    setResultVoices([]);
+    setResultEnrolled({});
+    setMeetingDetect(null);
     try {
       const status = await api.startMeeting();
       setMeeting(status);
@@ -1226,6 +1359,8 @@ export function App() {
           setSelectedId(saved);
           setSession(latest);
           setResult({ session: latest, elapsed });
+          // 线下会议顺便让用户给发言人起名并记住声纹。
+          void loadResultVoices(saved);
         }
       } else {
         setMessage(t.app.nothingSaved);
@@ -1237,7 +1372,61 @@ export function App() {
     }
   };
 
-  const closeResult = () => setResult(null);
+  /** 会中起名：改名并记住声纹，下一场自动认出来。 */
+  const nameLiveVoice = async (voice: number, name: string) => {
+    const sessionId = meeting.sessionId;
+    const clean = name.trim();
+    if (!sessionId || !clean) return;
+    try {
+      await api.renameSpeaker(sessionId, voice, clean);
+      setLiveVoiceNames((previous) => ({ ...previous, [voice]: clean }));
+      // 声纹可能还没攒够；记不住也不影响改名。
+      const enrolled = await api
+        .enrollVoice(sessionId, voice, clean)
+        .catch(() => false);
+      if (enrolled) {
+        setLiveVoiceEnrolled((previous) => ({ ...previous, [voice]: true }));
+        setMessage(fill(t.app.rememberedVoice, { name: clean }));
+      }
+    } catch (reason) {
+      setMeetingError(readError(reason));
+    }
+  };
+
+  /** 结果卡起名：改名并记住声纹，卡上的名字立即更新。 */
+  const nameResultVoice = async (voice: VoiceInfo, name: string) => {
+    if (!result) return;
+    const clean = name.trim();
+    if (!clean) return;
+    const sessionId = result.session.id;
+    try {
+      await api.renameSpeaker(sessionId, voice.voice, clean);
+      let enrolled = false;
+      if (voice.hasVector) {
+        enrolled = await api
+          .enrollVoice(sessionId, voice.voice, clean)
+          .catch(() => false);
+      }
+      await loadResultVoices(sessionId);
+      const latest = await api.getSession(sessionId);
+      if (latest) {
+        setResult((previous) =>
+          previous && previous.session.id === sessionId
+            ? { ...previous, session: latest }
+            : previous,
+        );
+      }
+      if (enrolled) setMessage(fill(t.app.rememberedVoice, { name: clean }));
+    } catch (reason) {
+      setError(readError(reason));
+    }
+  };
+
+  const closeResult = () => {
+    setResult(null);
+    setResultVoices([]);
+    setResultEnrolled({});
+  };
 
   const copyResult = () => {
     if (!result) return;
@@ -1771,26 +1960,19 @@ export function App() {
             </div>
           )}
 
-        {meeting.state === "idle" &&
-          !detectDismissed &&
-          meetingApps.length > 0 && (
-            <div className="banner ok global">
-              <span>
-                {fill(
-                  micUsers.some((user) => user.pid === meetingApps[0].pid)
-                    ? t.banners.appUsingMic
-                    : t.banners.appRunning,
-                  { name: meetingApps[0].name },
-                )}
-              </span>
-              <button onClick={() => void startMeeting()}>
-                {t.nav.startMeeting}
-              </button>
-              <button onClick={() => setDetectDismissed(true)}>
-                {t.banners.notNow}
-              </button>
-            </div>
-          )}
+        {meeting.state === "idle" && meetingDetect && (
+          <div className="banner ok global">
+            <span>
+              {fill(t.banners.appUsingMic, { name: meetingDetect.name })}
+            </span>
+            <button onClick={() => void startMeeting()}>
+              {t.nav.startMeeting}
+            </button>
+            <button onClick={() => void dismissMeetingDetect()}>
+              {t.banners.notNow}
+            </button>
+          </div>
+        )}
 
         {loading && !settings ? (
           <div className="loading">{t.app.loading}</div>
@@ -1802,6 +1984,9 @@ export function App() {
             micLevel={micLevel}
             systemAudioLevel={systemAudioLevel}
             lines={meetingLines}
+            voiceNames={liveVoiceNames}
+            voiceEnrolled={liveVoiceEnrolled}
+            onNameVoice={(voice, name) => void nameLiveVoice(voice, name)}
             mode={settings?.meetingMode ?? "Online"}
             onModeChange={selectMeetingMode}
             notes={liveNotes}
@@ -1832,6 +2017,9 @@ export function App() {
             onToggleMic={() => void toggleMeetingMic()}
             onSnapshot={() => void captureSnapshot()}
             onDismissError={() => setMeetingError(null)}
+            endPending={endPending}
+            endSeconds={endSeconds}
+            onKeepGoing={() => void keepGoingMeeting()}
           />
         ) : view === "records" ? (
           <RecordsView
@@ -1857,6 +2045,7 @@ export function App() {
             onPlayLine={(line) => void togglePlayLine(line)}
             onStopPlay={() => void stopPlayLine()}
             onError={(message) => setError(message)}
+            onMessage={setMessage}
           />
         ) : view === "todos" ? (
           <TodoView
@@ -1955,6 +2144,21 @@ export function App() {
                   {t.common.close}
                 </button>
               </div>
+
+              {resultVoices.length > 0 && (
+                <div className="result-block result-voices">
+                  <h3>{t.result.nameSpeakers}</h3>
+                  <p className="muted">{t.result.nameSpeakersHint}</p>
+                  {resultVoices.map((voice) => (
+                    <ResultVoiceRow
+                      key={voice.voice}
+                      voice={voice}
+                      enrolled={resultEnrolled[voice.voice] === true}
+                      onSave={(name) => void nameResultVoice(voice, name)}
+                    />
+                  ))}
+                </div>
+              )}
 
               {result.session.notes ? (
                 <>

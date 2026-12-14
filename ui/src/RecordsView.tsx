@@ -54,6 +54,7 @@ interface Props {
   onPlayLine: (line: TranscriptLine) => void;
   onStopPlay: () => void;
   onError: (message: string) => void;
+  onMessage: (message: string) => void;
 }
 
 export function RecordsView({
@@ -77,6 +78,7 @@ export function RecordsView({
   onPlayLine,
   onStopPlay,
   onError,
+  onMessage,
 }: Props) {
   const { lang, t } = useI18n();
   const [query, setQuery] = useState("");
@@ -86,6 +88,8 @@ export function RecordsView({
   const [groupName, setGroupName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
+  /** 声纹库里已有的名字（小写），决定「记住声纹」按钮是否已打勾。 */
+  const [libraryNames, setLibraryNames] = useState<Set<string>>(new Set());
 
   // 搜索要看逐字稿与纪要，交给后台匹配。
   useEffect(() => {
@@ -105,17 +109,21 @@ export function RecordsView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
-  // 当前会议的发言人（有声音标号时才有内容）。
+  // 当前会议的发言人（有声音标号时才有内容），连同声纹库一起读：
+  // 按钮要显示「记住声纹」还是「✓ 已记声纹」。
   useEffect(() => {
     if (!session) {
       setVoices([]);
       return;
     }
     let disposed = false;
-    api
-      .sessionVoices(session.id)
-      .then((list) => {
-        if (!disposed) setVoices(list);
+    Promise.all([api.sessionVoices(session.id), api.voiceLibrary()])
+      .then(([list, profiles]) => {
+        if (disposed) return;
+        setVoices(list);
+        setLibraryNames(
+          new Set(profiles.map((profile) => profile.name.trim().toLowerCase())),
+        );
       })
       .catch(() => {
         if (!disposed) setVoices([]);
@@ -208,6 +216,23 @@ export function RecordsView({
     try {
       await api.renameSpeaker(session.id, voice, name);
       onReloadSession();
+    } catch (reason) {
+      onError(String(reason));
+    }
+  };
+
+  /** 把这场会议里某个发言人的声纹记进跨会议声纹库；只存向量，不留录音。 */
+  const rememberVoice = async (voice: VoiceInfo) => {
+    if (!session) return;
+    const name = (voice.name || voice.guess || "").trim();
+    if (!voice.hasVector || !name) return;
+    try {
+      await api.enrollVoice(session.id, voice.voice, name);
+      const profiles = await api.voiceLibrary();
+      setLibraryNames(
+        new Set(profiles.map((profile) => profile.name.trim().toLowerCase())),
+      );
+      onMessage(fill(t.records.voiceRememberedToast, { name }));
     } catch (reason) {
       onError(String(reason));
     }
@@ -430,6 +455,7 @@ export function RecordsView({
                 groups={groups}
                 templates={templates}
                 voices={voices}
+                libraryNames={libraryNames}
                 groupId={selectedSummary?.groupId ?? null}
                 archived={selectedSummary?.archived ?? false}
                 exportPath={exportPath}
@@ -447,6 +473,7 @@ export function RecordsView({
                 onSetTemplate={(templateId) => void setTemplate(templateId)}
                 onToggleStar={(line) => void toggleStar(line)}
                 onRenameVoice={(voice, name) => void renameVoice(voice, name)}
+                onRememberVoice={(voice) => void rememberVoice(voice)}
                 onUpdateLine={updateLine}
                 onDeleteLine={deleteLine}
                 onSaveUserNotes={saveUserNotes}
@@ -465,6 +492,7 @@ function SessionDetail({
   groups,
   templates,
   voices,
+  libraryNames,
   groupId,
   archived,
   exportPath,
@@ -480,6 +508,7 @@ function SessionDetail({
   onSetTemplate,
   onToggleStar,
   onRenameVoice,
+  onRememberVoice,
   onUpdateLine,
   onDeleteLine,
   onSaveUserNotes,
@@ -489,6 +518,8 @@ function SessionDetail({
   groups: SessionGroup[];
   templates: NoteTemplate[];
   voices: VoiceInfo[];
+  /** 声纹库里已有的名字（小写）。 */
+  libraryNames: Set<string>;
   groupId: string | null;
   archived: boolean;
   exportPath: string | null;
@@ -504,6 +535,7 @@ function SessionDetail({
   onSetTemplate: (templateId: string) => void;
   onToggleStar: (line: TranscriptLine) => void;
   onRenameVoice: (voice: number, name: string) => void;
+  onRememberVoice: (voice: VoiceInfo) => void;
   onUpdateLine: (lineId: string, src: string, dst: string | null) => Promise<void>;
   onDeleteLine: (lineId: string) => Promise<void>;
   onSaveUserNotes: (notes: string) => Promise<void>;
@@ -678,29 +710,48 @@ function SessionDetail({
             </span>
           </div>
           <div className="voice-list">
-            {voices.map((voice) => (
-              <div className="voice-row" key={voice.voice}>
-                <span className="speaker">
-                  {voice.number
-                    ? fill(t.common.speakerN, { number: voice.number })
-                    : t.records.unnumbered}
-                </span>
-                <span className="muted">
-                  {fill(t.common.lines, { count: voice.lines })}
-                  {!voice.name && voice.guess
-                    ? ` · ${fill(t.records.aiGuess, { name: voice.guess })}`
-                    : ""}
-                </span>
-                <VoiceNameInput
-                  value={voice.name}
-                  placeholder={
-                    voice.guess ??
-                    fill(t.records.voiceNumber, { number: voice.voice })
-                  }
-                  onSave={(name) => onRenameVoice(voice.voice, name)}
-                />
-              </div>
-            ))}
+            {voices.map((voice) => {
+              const name = (voice.name || voice.guess || "").trim();
+              const enrolled =
+                name.length > 0 && libraryNames.has(name.toLowerCase());
+              return (
+                <div className="voice-row" key={voice.voice}>
+                  <span className="speaker">
+                    {voice.number
+                      ? fill(t.common.speakerN, { number: voice.number })
+                      : t.records.unnumbered}
+                  </span>
+                  <span className="muted">
+                    {fill(t.common.lines, { count: voice.lines })}
+                    {!voice.name && voice.guess
+                      ? ` · ${fill(t.records.aiGuess, { name: voice.guess })}`
+                      : ""}
+                  </span>
+                  <VoiceNameInput
+                    value={voice.name}
+                    placeholder={
+                      voice.guess ??
+                      fill(t.records.voiceNumber, { number: voice.voice })
+                    }
+                    onSave={(next) => onRenameVoice(voice.voice, next)}
+                  />
+                  <button
+                    className="ghost small"
+                    disabled={!voice.hasVector || !name}
+                    title={
+                      voice.hasVector
+                        ? t.records.rememberVoiceHint
+                        : t.records.rememberVoiceNoVector
+                    }
+                    onClick={() => onRememberVoice(voice)}
+                  >
+                    {enrolled
+                      ? t.records.voiceRemembered
+                      : t.records.rememberVoice}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </article>
       )}

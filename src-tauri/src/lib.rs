@@ -24,11 +24,14 @@ use huiyi_core::templates::{NoteTemplate, TemplateStore};
 use huiyi_core::translate::{AiConfig, Kind, Translator};
 use huiyi_core::updates;
 use huiyi_core::voice_clone::{self, VoiceCloneProviderInfo, VoiceCloneSettings};
+use huiyi_core::voice_library::VoiceLibrary;
+use huiyi_core::watch::{EndReason, MeetingStartWatch};
 use huiyi_platform::floating::{self, FloatingOptions};
 use huiyi_platform::{
     KeychainStore, MicEvent, MicMonitor, Player, SystemAudioEvent, SystemAudioMonitor,
     PLATFORM_NAME,
 };
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem};
@@ -62,6 +65,10 @@ pub struct AppState {
     pub model_download: Mutex<Option<Arc<AtomicBool>>>,
     /// 正在进行的迁移；复制几十 GB 录音时用户要能停下来。
     pub data_migrate: Mutex<Option<Arc<AtomicBool>>>,
+    /// 空闲时盯会议软件：持续占用麦克风才提示一次「要开始记录吗」。
+    pub detect_watch: Mutex<MeetingStartWatch>,
+    /// 跨会议声纹库：会中自动认人，会后可把发言人记进来。
+    pub voice_library: Arc<VoiceLibrary>,
 }
 
 /// 一次同步的状态快照。
@@ -145,6 +152,8 @@ impl AppState {
             import_cancel: Mutex::new(None),
             model_download: Mutex::new(None),
             data_migrate: Mutex::new(None),
+            detect_watch: Mutex::new(MeetingStartWatch::default()),
+            voice_library: Arc::new(VoiceLibrary::from_paths()),
         }
     }
 }
@@ -212,6 +221,43 @@ struct MeetingStartedPayload {
 #[serde(rename_all = "camelCase")]
 struct MeetingEndedPayload {
     session_id: String,
+}
+
+/// 检测到会议软件正在通话：界面弹一条轻提示，用户点了才开始。
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MeetingDetectPayload {
+    app_id: String,
+    name: String,
+}
+
+/// 声纹库列表项；向量本身不出领域层。
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VoiceProfileInfo {
+    id: String,
+    name: String,
+    samples: u32,
+}
+
+/// 声纹库认出了某个声音：实时面板把「发言人 N」换成名字。
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VoiceGuessPayload {
+    voice: i32,
+    name: String,
+}
+
+/// 自动结束的倒计时；`null` 表示取消。
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MeetingEndPendingPayload {
+    /// `appLeft`：会议软件挂断；`silence`：很久没人说话。
+    reason: &'static str,
+    /// 挂断的应用名；静音提醒时为 None。
+    name: Option<String>,
+    /// 结束时间（Unix 毫秒），界面据此每秒倒计时。
+    deadline_ms: u64,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -325,6 +371,9 @@ fn emit_meeting_events(app: &AppHandle, events: Vec<MeetingEvent>) {
                     draft: false,
                 });
                 let _ = app.emit("live-line", line);
+            }
+            MeetingEvent::VoiceGuess { voice, name } => {
+                let _ = app.emit("voice-guess", VoiceGuessPayload { voice, name });
             }
             MeetingEvent::State(state) => {
                 let _ = app.emit("meeting-state", MeetingStatePayload { state: state.id() });
@@ -463,12 +512,6 @@ fn set_launch_at_login(enabled: bool, state: State<'_, AppState>) -> Result<bool
             .map_err(|error| error.to_string())?;
     }
     huiyi_platform::login_item::enabled()
-}
-
-/// 正在运行的会议应用；界面用它提示「要不要开始记录」。
-#[tauri::command]
-fn meeting_apps() -> Vec<huiyi_platform::MeetingApp> {
-    huiyi_platform::running_meeting_apps()
 }
 
 /// 全局快捷键的权限与生效方式。
@@ -835,6 +878,110 @@ fn spawn_mic_watch(app: AppHandle) {
         });
 }
 
+/// 会议自动开始/结束的值班线程：每 2 秒看一眼谁在占用麦克风。
+///
+/// 空闲时持续占用麦克风才提示一次开始了会议；会中则判断会议软件是否挂断、是否很久没人说话。
+/// 只提示，不会自己开始录音。
+fn spawn_meeting_watch(app: AppHandle) {
+    let _ = std::thread::Builder::new()
+        .name("huiyi-meeting-watch".into())
+        .spawn(move || {
+            let mut pending: Option<huiyi_core::watch::Pending> = None;
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                let Some(state) = app.try_state::<AppState>() else {
+                    return;
+                };
+                let Ok(settings) = state.settings.lock().map(|settings| settings.clone()) else {
+                    continue;
+                };
+                let end = settings.end_config();
+                // 只看「正在占用麦克风」的会议软件：光打开没开会不打扰。
+                let usage = huiyi_platform::mic_usage();
+                let calls: BTreeMap<String, String> = usage
+                    .users
+                    .iter()
+                    .map(|user| (user.bundle_id.clone(), user.name.clone()))
+                    .collect();
+
+                let mut end_at: Option<Option<chrono::DateTime<Utc>>> = None;
+                let in_meeting;
+                let fresh_pending;
+                {
+                    let Ok(mut guard) = state.meeting.lock() else {
+                        continue;
+                    };
+                    in_meeting = guard.is_some();
+                    fresh_pending = match guard.as_mut() {
+                        Some(controller) if controller.state() == MeetingState::Listening => {
+                            controller.set_end_config(end.clone());
+                            match controller.tick_end(std::time::Instant::now(), &calls) {
+                                Some(reason) => {
+                                    let at = matches!(&reason, EndReason::AppLeft(_)).then(|| {
+                                        Utc::now()
+                                            - Duration::seconds(end.app_grace.as_secs() as i64)
+                                    });
+                                    huiyi_core::log::debug(format!(
+                                        "meeting: 自动结束 ({reason:?})"
+                                    ));
+                                    end_at = Some(at);
+                                    None
+                                }
+                                None => controller.end_pending().cloned(),
+                            }
+                        }
+                        _ => None,
+                    };
+                }
+
+                if let Some(at) = end_at {
+                    if pending.take().is_some() {
+                        let _ = app.emit(
+                            "meeting-end-pending",
+                            Option::<MeetingEndPendingPayload>::None,
+                        );
+                    }
+                    let _ = stop_meeting_now(&app, &state, at);
+                    continue;
+                }
+
+                // 倒计时只在变化时推给界面；界面按截止时间自己每秒刷新。
+                if fresh_pending != pending {
+                    pending = fresh_pending;
+                    let payload = pending.as_ref().map(|pending| {
+                        let remaining = pending
+                            .deadline
+                            .saturating_duration_since(std::time::Instant::now());
+                        let deadline_ms = (std::time::SystemTime::now() + remaining)
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|since| since.as_millis() as u64)
+                            .unwrap_or(0);
+                        let (reason, name) = match &pending.reason {
+                            EndReason::AppLeft(name) => ("appLeft", Some(name.clone())),
+                            _ => ("silence", None),
+                        };
+                        MeetingEndPendingPayload {
+                            reason,
+                            name,
+                            deadline_ms,
+                        }
+                    });
+                    let _ = app.emit("meeting-end-pending", payload);
+                }
+
+                let enabled = settings.meeting_detect_prompt
+                    && settings.onboarding_done
+                    && ModelStore::from_paths().is_ready(AsrModel::parse(&settings.asr_model));
+                let hit = state.detect_watch.lock().ok().and_then(|mut watch| {
+                    watch.tick(std::time::Instant::now(), &calls, in_meeting, enabled)
+                });
+                if let Some((app_id, name)) = hit {
+                    let _ = app.emit("meeting-detect", MeetingDetectPayload { app_id, name });
+                }
+            }
+        });
+}
+
 #[tauri::command]
 fn start_mic_monitor(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     ensure_mic_monitor(&app, &state)
@@ -921,6 +1068,8 @@ fn start_meeting(app: AppHandle, state: State<'_, AppState>) -> Result<MeetingSt
             translate: settings.translation_on,
             keep_audio: settings.keep_audio,
             mode: settings.meeting_mode,
+            end: settings.end_config(),
+            voice_library: Some(Arc::clone(&state.voice_library)),
         },
     )
     .map_err(|error| error.to_string())?;
@@ -1030,6 +1179,41 @@ fn meeting_status(state: State<'_, AppState>) -> Result<MeetingStatus, String> {
 
 #[tauri::command]
 fn stop_meeting(app: AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    stop_meeting_now(&app, &state, None)
+}
+
+/// 取消自动结束倒计时：用户点了「继续记录」。
+#[tauri::command]
+fn keep_going_meeting(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let mut guard = state
+        .meeting
+        .lock()
+        .map_err(|_| "会议状态被占用".to_string())?;
+    if let Some(controller) = guard.as_mut() {
+        controller.keep_going();
+    }
+    drop(guard);
+    let _ = app.emit(
+        "meeting-end-pending",
+        Option::<MeetingEndPendingPayload>::None,
+    );
+    Ok(())
+}
+
+/// 开会检测提示里的「不用」：这场通话不再提示，直到应用离开麦克风。
+#[tauri::command]
+fn dismiss_meeting_detect(app_id: String, state: State<'_, AppState>) {
+    if let Ok(mut watch) = state.detect_watch.lock() {
+        watch.dismiss(&app_id);
+    }
+}
+
+/// 停止并保存会议；自动结束时把结束时间回拨到挂断那一刻。
+fn stop_meeting_now(
+    app: &AppHandle,
+    state: &AppState,
+    ended_at: Option<chrono::DateTime<Utc>>,
+) -> Result<Option<String>, String> {
     let mut guard = state
         .meeting
         .lock()
@@ -1037,16 +1221,22 @@ fn stop_meeting(app: AppHandle, state: State<'_, AppState>) -> Result<Option<Str
     let Some(mut controller) = guard.take() else {
         return Ok(None);
     };
-    let (saved, events) = controller.stop().map_err(|error| error.to_string())?;
+    let (saved, events) = controller
+        .stop_at(ended_at)
+        .map_err(|error| error.to_string())?;
     let finished = controller.session().clone();
     drop(guard);
-    emit_meeting_events(&app, events);
-    stop_mic_monitor_now(&state);
-    stop_system_audio_now(&state);
+    emit_meeting_events(app, events);
+    stop_mic_monitor_now(state);
+    stop_system_audio_now(state);
     if let Ok(mut store) = state.store.lock() {
         let _ = store.reload();
     }
     let _ = app.emit("meeting-state", MeetingStatePayload { state: "idle" });
+    let _ = app.emit(
+        "meeting-end-pending",
+        Option::<MeetingEndPendingPayload>::None,
+    );
     if let Some(session_id) = &saved {
         let _ = app.emit(
             "meeting-ended",
@@ -1058,9 +1248,9 @@ fn stop_meeting(app: AppHandle, state: State<'_, AppState>) -> Result<Option<Str
             "会议已保存",
             &format!("{} · {} 句", finished.display_title(), finished.lines.len()),
         );
-        if !spawn_rediarize(&app, &state, finished.clone()) {
-            spawn_notes(&app, &state, finished);
-            spawn_auto_sync(&app);
+        if !spawn_rediarize(app, state, finished.clone()) {
+            spawn_notes(app, state, finished);
+            spawn_auto_sync(app);
         }
     }
     Ok(saved)
@@ -2198,6 +2388,20 @@ fn rename_speaker(
     name: String,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    // 会中的 session 还没进会议库，直接改控制器，停止时一起落盘。
+    let live = state.meeting.lock().ok().and_then(|mut guard| {
+        guard
+            .as_mut()
+            .filter(|controller| controller.id() == id.as_str())
+            .map(|controller| controller.rename_voice(voice, &name))
+    });
+    if let Some(changed) = live {
+        return if changed {
+            Ok(())
+        } else {
+            Err("名字不能为空".into())
+        };
+    }
     let mut guard = state.store.lock().map_err(|_| "会议库被占用".to_string())?;
     guard
         .rename_speaker(&id, voice, &name)
@@ -2209,6 +2413,74 @@ fn session_voices(id: String, state: State<'_, AppState>) -> Result<Vec<VoiceInf
     let guard = state.store.lock().map_err(|_| "会议库被占用".to_string())?;
     let session = guard.get(&id).ok_or_else(|| "找不到这场会议".to_string())?;
     Ok(speakers::voices(session))
+}
+
+#[tauri::command]
+fn voice_library(state: State<'_, AppState>) -> Vec<VoiceProfileInfo> {
+    state
+        .voice_library
+        .summaries()
+        .into_iter()
+        .map(|profile| VoiceProfileInfo {
+            id: profile.id,
+            name: profile.name,
+            samples: profile.samples,
+        })
+        .collect()
+}
+
+/// 把某个发言人的声纹记进库。会中的声音取实时质心，会后的取 `session.json` 里的向量。
+#[tauri::command]
+fn enroll_voice(
+    session_id: String,
+    voice: i32,
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let live = state.meeting.lock().ok().and_then(|guard| {
+        guard
+            .as_ref()
+            .filter(|controller| controller.id() == session_id.as_str())
+            .and_then(|controller| controller.voice_centroid(voice))
+    });
+    let vector = match live {
+        Some(vector) => vector,
+        None => {
+            let guard = state.store.lock().map_err(|_| "会议库被占用".to_string())?;
+            guard
+                .get(&session_id)
+                .and_then(|session| session.voice_vectors.as_ref())
+                .and_then(|vectors| vectors.get(&voice.to_string()).cloned())
+                .ok_or_else(|| "这场会议没有保存声纹特征".to_string())?
+        }
+    };
+    state
+        .voice_library
+        .enroll(&name, &vector)
+        .map(|_| true)
+        .ok_or_else(|| "声纹名称不能为空".to_string())
+}
+
+#[tauri::command]
+fn rename_voice_profile(
+    id: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .voice_library
+        .rename(&id, &name)
+        .map_err(|error| error.message().to_string())
+}
+
+#[tauri::command]
+fn remove_voice_profile(id: String, state: State<'_, AppState>) -> bool {
+    state.voice_library.remove(&id)
+}
+
+#[tauri::command]
+fn merge_voice_profiles(from_id: String, into_id: String, state: State<'_, AppState>) -> bool {
+    state.voice_library.merge(&from_id, &into_id)
 }
 
 #[tauri::command]
@@ -3763,6 +4035,7 @@ pub fn run() {
             app.manage(AppState::new());
             setup_tray(app)?;
             spawn_mic_watch(app.handle().clone());
+            spawn_meeting_watch(app.handle().clone());
             // 字幕窗默认隐藏，但先把悬浮属性设好，之后 show 就是最终形态。
             let hide_from_captures = app
                 .try_state::<AppState>()
@@ -3829,6 +4102,8 @@ pub fn run() {
             set_meeting_target,
             meeting_status,
             stop_meeting,
+            keep_going_meeting,
+            dismiss_meeting_detect,
             play_session_line,
             pause_playback,
             resume_playback,
@@ -3866,6 +4141,11 @@ pub fn run() {
             regenerate_notes,
             rename_speaker,
             session_voices,
+            voice_library,
+            enroll_voice,
+            rename_voice_profile,
+            remove_voice_profile,
+            merge_voice_profiles,
             set_session_template,
             delete_session,
             list_glossary,
@@ -3916,7 +4196,6 @@ pub fn run() {
             set_hide_from_captures,
             launch_at_login_status,
             set_launch_at_login,
-            meeting_apps,
             hotkey_status,
             open_privacy_settings,
             media_permissions,

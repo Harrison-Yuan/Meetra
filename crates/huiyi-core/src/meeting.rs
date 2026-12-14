@@ -9,11 +9,15 @@ use crate::listen::{HeardLine, ListenEngine, ListenEvent};
 use crate::log;
 use crate::record::{self, Recorder};
 use crate::session::{
-    MeetingNotes, MeetingSnapshot, Session, SessionStore, TranscriptLine,
+    MeetingNotes, MeetingSnapshot, Session, SessionStore, TranscriptLine, VoiceGuess,
 };
 use crate::settings::MeetingMode;
 use crate::translate::{same_language, Job, JobKind, TranslationWorker, Translator};
-use chrono::Utc;
+use crate::voice_library::VoiceLibrary;
+use crate::watch::{EndConfig, EndReason, MeetingEndWatch, Pending};
+use chrono::{DateTime, Utc};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// 逐字稿最多每 2 秒落盘一次，避免频繁写文件。
@@ -52,6 +56,10 @@ pub struct MeetingOptions {
     pub keep_audio: bool,
     /// 线下多人会议：麦克风里的每个人按声音分人，而不是整路算「我」。
     pub mode: MeetingMode,
+    /// 没人结束会议时怎么收尾：会议软件挂断、长时间没人说话。
+    pub end: EndConfig,
+    /// 跨会议声纹库；有它时会把认出的声音自动标上名字。
+    pub voice_library: Option<Arc<VoiceLibrary>>,
 }
 
 impl MeetingOptions {
@@ -62,6 +70,8 @@ impl MeetingOptions {
             translate: false,
             keep_audio: false,
             mode: MeetingMode::Online,
+            end: EndConfig::default(),
+            voice_library: None,
         }
     }
 }
@@ -79,6 +89,8 @@ pub enum MeetingEvent {
     },
     /// 新写入或更新后的逐字稿一行；界面按 id 覆盖。
     Line(TranscriptLine),
+    /// 声纹库认出了某个声音：界面把「发言人 N」换成名字。
+    VoiceGuess { voice: i32, name: String },
     State(MeetingState),
 }
 
@@ -114,6 +126,23 @@ fn round2(value: f64) -> f64 {
 /// 12 位十六进制行 id，与 C# 版 `Guid.NewGuid().ToString("N")[..12]` 对齐。
 fn new_line_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
+}
+
+/// 手动改名：写进 `voiceNames`，并清掉同一声音的自动猜测；空名字不写。
+fn apply_voice_name(session: &mut Session, voice: i32, name: &str) -> bool {
+    let clean = name.trim();
+    if clean.is_empty() {
+        return false;
+    }
+    let key = voice.to_string();
+    if let Some(guesses) = session.voice_guesses.as_mut() {
+        guesses.remove(&key);
+    }
+    session
+        .voice_names
+        .get_or_insert_with(HashMap::new)
+        .insert(key, clean.to_string());
+    true
 }
 
 /// 两路音频到达顺序可能交错：始终按时间插入，逐字稿保持时间顺序。
@@ -156,6 +185,12 @@ pub struct MeetingController {
     latest_partial_seq: u64,
     draft_in_flight: bool,
     last_draft_at: Option<Instant>,
+    /// 自动结束的判断；设置会中可改，tick 前同步。
+    watch: MeetingEndWatch,
+    /// 跨会议声纹库；为 None 时不做自动认人。
+    library: Option<Arc<VoiceLibrary>>,
+    /// 每个声音已经听到几句；用来决定特征落盘频率与何时开始匹配。
+    voice_counts: HashMap<i32, usize>,
 }
 
 impl MeetingController {
@@ -209,6 +244,9 @@ impl MeetingController {
             latest_partial_seq: 0,
             draft_in_flight: false,
             last_draft_at: None,
+            watch: MeetingEndWatch::new(options.end, Instant::now()),
+            library: options.voice_library,
+            voice_counts: HashMap::new(),
         })
     }
 
@@ -276,6 +314,8 @@ impl MeetingController {
                     self.paused_total += at.elapsed();
                 }
                 self.state = MeetingState::Listening;
+                // 暂停期间不算「没人说话」；从继续的那一刻重新计时。
+                self.watch.heard(Instant::now());
             }
             _ => {}
         }
@@ -308,9 +348,137 @@ impl MeetingController {
         self.translate
     }
 
+    /// 同步自动结束设置；会议进行中改了静音时长也能立即生效。
+    pub fn set_end_config(&mut self, config: EndConfig) {
+        self.watch.set_config(config);
+    }
+
+    /// 已经挂起的结束倒计时；界面据此显示「N 秒后自动结束」。
+    pub fn end_pending(&self) -> Option<&Pending> {
+        self.watch.pending()
+    }
+
+    /// 用户点了「继续记录」：取消倒计时，重新开始计时。
+    pub fn keep_going(&mut self) {
+        self.watch.keep_going(Instant::now());
+    }
+
+    /// 评估是否该自动结束；返回 `Some(reason)` 时由调用方真正停止会议。
+    pub fn tick_end(
+        &mut self,
+        now: Instant,
+        calls: &BTreeMap<String, String>,
+    ) -> Option<EndReason> {
+        if self.state != MeetingState::Listening {
+            return None;
+        }
+        let said = !self.session.lines.is_empty();
+        self.watch.tick(now, calls, said)
+    }
+
+    /// 当前这场会议里某个声音的特征；用于「记住声纹」。
+    pub fn voice_centroid(&self, voice: i32) -> Option<Vec<f32>> {
+        self.listen.voice_centroid(voice)
+    }
+
+    /// 会中给某个声音起名：停止时随 session 一起落盘。
+    ///
+    /// 手动名字优先于声纹库自动识别，所以顺手清掉这个声音的 guess。
+    pub fn rename_voice(&mut self, voice: i32, name: &str) -> bool {
+        if !apply_voice_name(&mut self.session, voice, name) {
+            return false;
+        }
+        self.dirty = true;
+        true
+    }
+
+    /// 把最新质心写进 `session.json` 的 `voiceVectors`，供会后「记住声纹」使用。
+    fn write_voice_vector(&mut self, voice: i32, centroid: &[f32]) {
+        self.session
+            .voice_vectors
+            .get_or_insert_with(HashMap::new)
+            .insert(voice.to_string(), centroid.to_vec());
+        self.dirty = true;
+    }
+
+    /// 听到一句属于 `voice` 的话后更新画像：按 2 的幂落盘，听够两句开始查声纹库。
+    fn remember_voice(&mut self, voice: i32) -> Option<MeetingEvent> {
+        let centroid = self.listen.voice_centroid(voice)?;
+        let count = {
+            let count = self.voice_counts.entry(voice).or_insert(0);
+            *count += 1;
+            *count
+        };
+        // 每 2、4、8… 句落一次盘：够新，又不会每句都写文件。
+        if count.is_power_of_two() {
+            self.write_voice_vector(voice, &centroid);
+        }
+
+        let library = self.library.as_ref()?;
+        // 一句的声纹太不稳；听够两句再和声纹库比。
+        if count < 2 || library.is_empty() {
+            return None;
+        }
+        let key = voice.to_string();
+        let named = self
+            .session
+            .voice_names
+            .as_ref()
+            .is_some_and(|names| names.contains_key(&key))
+            || self
+                .session
+                .voice_guesses
+                .as_ref()
+                .is_some_and(|guesses| guesses.contains_key(&key));
+        if named {
+            return None;
+        }
+        let hit = library.match_embedding(&centroid)?;
+        // 同一个人不能被自动标到两个声音上。
+        let taken = self
+            .session
+            .voice_names
+            .iter()
+            .flatten()
+            .any(|(_, name)| name.eq_ignore_ascii_case(&hit.name))
+            || self
+                .session
+                .voice_guesses
+                .iter()
+                .flatten()
+                .any(|(_, guess)| guess.name.eq_ignore_ascii_case(&hit.name));
+        if taken {
+            return None;
+        }
+        self.session
+            .voice_guesses
+            .get_or_insert_with(HashMap::new)
+            .insert(
+                key,
+                VoiceGuess {
+                    name: hit.name.clone(),
+                    evidence: "声纹库自动识别".into(),
+                },
+            );
+        self.dirty = true;
+        log::debug(format!("voices: 声纹库认出发言人 {}", hit.name));
+        Some(MeetingEvent::VoiceGuess {
+            voice,
+            name: hit.name,
+        })
+    }
+
     /// 结束会议：把还在说的内容识别完、翻完、写盘；空会议直接删掉。
     /// 返回保存的会议 id（空会议为 None）和最后一批逐字稿事件。
     pub fn stop(&mut self) -> Result<(Option<String>, Vec<MeetingEvent>)> {
+        self.stop_at(None)
+    }
+
+    /// 同上；`ended_at` 用于自动结束时把结束时间回拨到挂断那一刻。
+    pub fn stop_at(
+        &mut self,
+        ended_at: Option<DateTime<Utc>>,
+    ) -> Result<(Option<String>, Vec<MeetingEvent>)> {
         self.state = MeetingState::Ending;
         self.listen.finish();
         let mut events = self.collect_listen_events();
@@ -319,9 +487,15 @@ impl MeetingController {
             worker.finish();
         }
         events.extend(self.collect_translation_results());
+        // 停止前把每个声音的最新质心都落下来，会后「记住声纹」才有干净的数据。
+        for voice in self.voice_counts.keys().copied().collect::<Vec<_>>() {
+            if let Some(centroid) = self.listen.voice_centroid(voice) {
+                self.write_voice_vector(voice, &centroid);
+            }
+        }
         self.last_partial = None;
         self.paused_at = None;
-        self.session.ended_at = Some(Utc::now());
+        self.session.ended_at = Some(ended_at.unwrap_or_else(Utc::now));
         // 关闭两路录音；没有声音的那一路已经在 finish 里删掉。
         let recordings = match self.recorder.take() {
             Some(mut recorder) => recorder.finish(),
@@ -366,6 +540,9 @@ impl MeetingController {
                     lang,
                     start,
                 } => {
+                    if !text.is_empty() {
+                        self.watch.heard(Instant::now());
+                    }
                     self.latest_partial_seq += 1;
                     let seq = self.latest_partial_seq;
                     self.last_partial = Some(LastPartial {
@@ -386,12 +563,19 @@ impl MeetingController {
                     });
                 }
                 ListenEvent::Final(heard) => {
+                    self.watch.heard(Instant::now());
+                    let voice = heard.voice;
                     let line = line_from_heard(&heard, &self.dst_lang, self.mode);
                     self.submit_line_translation(&line);
                     insert_line(&mut self.session.lines, line.clone());
                     self.dirty = true;
                     self.last_partial = None;
                     events.push(MeetingEvent::Line(line));
+                    if let Some(voice) = voice {
+                        if let Some(event) = self.remember_voice(voice) {
+                            events.push(event);
+                        }
+                    }
                 }
             }
         }
@@ -577,6 +761,42 @@ mod tests {
         let line = line_from_heard(&heard, "en", MeetingMode::Room);
         assert_eq!(line.speaker, "them");
         assert_eq!(line.voice, Some(2));
+    }
+
+    #[test]
+    fn renaming_a_voice_prefers_the_manual_name() {
+        let mut session = Session::default();
+        session.voice_guesses = Some(HashMap::from([(
+            "2".to_string(),
+            VoiceGuess {
+                name: "小王".into(),
+                evidence: "声纹库自动识别".into(),
+            },
+        )]));
+        assert!(apply_voice_name(&mut session, 2, "  李娜 "));
+        assert_eq!(
+            session
+                .voice_names
+                .as_ref()
+                .and_then(|names| names.get("2"))
+                .map(String::as_str),
+            Some("李娜")
+        );
+        // 手动名字优先：同一个声音的自动猜测被清掉。
+        assert!(session
+            .voice_guesses
+            .as_ref()
+            .is_some_and(|guesses| guesses.is_empty()));
+        // 空名字不写，已有名字保持原样。
+        assert!(!apply_voice_name(&mut session, 2, "   "));
+        assert_eq!(
+            session
+                .voice_names
+                .as_ref()
+                .and_then(|names| names.get("2"))
+                .map(String::as_str),
+            Some("李娜")
+        );
     }
 
     #[test]

@@ -25,6 +25,7 @@ export const ja: Copy = {
     fetchingModels: "モデル一覧を取得中…",
     modelsFetched: "{count} 個のモデルを取得しました",
     meetingStarted: "会議を開始しました",
+    rememberedVoice: "「{name}」の声紋を記憶しました",
     nothingSaved: "何も聞こえなかったため、会議は保存していません",
     notesCopied: "議事録をコピーしました",
     shareExported: "共有ページをダウンロードフォルダに書き出しました",
@@ -116,7 +117,6 @@ export const ja: Copy = {
     modelMissing:
       "認識モデルがまだダウンロードされていません。会議を開始する前にダウンロードしてください（約 {size} MB）。",
     goDownload: "ダウンロードへ",
-    appRunning: "「{name}」が実行中です。会議を開始しますか？",
     appUsingMic: "「{name}」がマイクを使用中です。会議を開始しますか？",
     notNow: "今はしない",
   },
@@ -124,6 +124,10 @@ export const ja: Copy = {
     sentences: "{count} 文",
     notesGenerated: "議事録を生成しました",
     notesGenerating: "議事録を生成中…",
+    nameSpeakers: "話者に名前を付ける",
+    nameSpeakersHint:
+      "名前を入力して Enter で改名と声紋の記憶を同時に行います。次回から自動で見分けます。",
+    nameSpeakersPlaceholder: "名前",
     conclusions: "結論",
     todos: "アクション項目",
     pending:
@@ -190,6 +194,8 @@ export const ja: Copy = {
     waitingSound: "音声を待っています…",
     noTranscript: "まだ文字起こしがありません",
     speaking: "発話中",
+    peopleInRoom: "在席者",
+    nameVoiceHint: "名前を入力して Enter で改名と声紋の記憶を行います",
     snapshotAlt: "スクリーンショット {time}",
     translationAria: "翻訳",
     theirSpeech: "相手の発話",
@@ -208,6 +214,10 @@ export const ja: Copy = {
     sameLanguage:
       "同時通訳の翻訳先が自分の言語と同じため、相手には原文がそのまま聞こえます。相手の言語に変更してください。",
     midMeetingLanguage: "会議中に言語を変更しても、以降の新しい文だけに反映されます。",
+    endAppLeft:
+      "「{name}」の会議は終了したようです。{seconds} 秒後にこの記録を自動終了します。",
+    endSilence: "しばらく誰も話していません。{seconds} 秒後にこの記録を自動終了します。",
+    keepGoing: "記録を続ける",
   },
   records: {
     title: "会議記録",
@@ -250,6 +260,13 @@ export const ja: Copy = {
     unnumbered: "番号なし",
     aiGuess: "AI 推定：{name}",
     voiceNumber: "音声 {number}",
+    rememberVoice: "声紋を記憶",
+    voiceRemembered: "✓ 声紋を記憶済み",
+    rememberVoiceHint:
+      "声紋の特徴ベクトルのみを保存し、録音は残しません。次回の会議で自動的に見分けます。",
+    rememberVoiceNoVector:
+      "以前の会議は声紋を保存していません。新しいバージョンで録音した会議ならワンクリックで記憶できます。",
+    voiceRememberedToast: "「{name}」の声紋を記憶しました",
     myNotes: "自分のメモ",
     myNotesHint: "スター付きの文と一緒に議事録に反映されます",
     myNotesPlaceholder: "会議中に気づいたポイントをメモ。保存後に議事録を再生成できます。",
@@ -396,6 +413,35 @@ export const ja: Copy = {
     retention: "録音の保持日数",
     retentionHint:
       "0 は無期限に保持します。日数を超えた録音は起動時に自動削除されます。",
+    voiceLibraryTitle: "声紋ライブラリ（{count}）",
+    voiceLibraryPill: "会議をまたいで識別",
+    voiceLibraryBody:
+      "記憶した人は次の会議で自動的に見分けます。保存するのは声紋の特徴ベクトルのみで、録音は残しません。",
+    voiceLibraryEmpty:
+      "まだ声紋がありません。「会議記録 → 話者」で「声紋を記憶」を押すと、次回から自動で見分けます。",
+    voiceLibrarySamples: "サンプル {count} 件",
+    voiceLibraryMerge: "統合先…",
+    voiceRemoveConfirm: "もう一度押すと削除",
+    voiceRenamed: "名前を変更しました",
+    voiceDuplicate:
+      "同じ名前の声紋がすでにあります。「統合先…」で 2 つを 1 つにまとめてください。",
+    voiceRemoved: "この声紋を削除しました",
+    voiceMerged: "声紋を統合しました",
+    autoEnd: "会議の自動開始と自動終了",
+    followMeetingApps: "会議アプリが通話を終えたら記録を自動終了",
+    followMeetingAppsHint:
+      "Zoom、Teams、Tencent Meeting、Feishu、DingTalk、Webex などがマイクを使わなくなったら会議終了とみなします。",
+    silenceAfter: "無音が続いたら",
+    minutes: "{minutes} 分",
+    silenceAction: "その後の動作",
+    silencePrompt: "先に確認してから終了",
+    silenceEndNow: "すぐに終了",
+    silenceOff: "何もしない",
+    silenceHint:
+      "会議アプリが通話中のときは無音を数えません。カウントダウン中は「記録を続ける」を押せます。",
+    meetingDetectPrompt: "会議アプリが通話中のときに記録を促す",
+    meetingDetectPromptHint:
+      "マイクを 5 秒以上使い続けたときだけ 1 回通知します。自動で録音を始めることはありません。",
     startup: "起動",
     launchAtLogin: "ログイン時に起動",
     launchAtLoginHint:

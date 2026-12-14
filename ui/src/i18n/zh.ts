@@ -23,6 +23,7 @@ export const zh = {
     fetchingModels: "正在获取模型列表…",
     modelsFetched: "获取到 {count} 个模型",
     meetingStarted: "会议已开始",
+    rememberedVoice: "已记住「{name}」的声纹",
     nothingSaved: "没有听到内容，未保存会议",
     notesCopied: "纪要已复制",
     shareExported: "分享页已导出到下载文件夹",
@@ -113,7 +114,6 @@ export const zh = {
     modelMissing:
       "识别模型还没下载，开始会议前先下载（约 {size} MB）。",
     goDownload: "去下载",
-    appRunning: "检测到「{name}」正在运行，要开始会议吗？",
     appUsingMic: "检测到「{name}」正在使用麦克风，要开始会议吗？",
     notNow: "不用",
   },
@@ -121,6 +121,10 @@ export const zh = {
     sentences: "{count} 句",
     notesGenerated: "纪要已生成",
     notesGenerating: "纪要生成中…",
+    nameSpeakers: "给发言人起个名字",
+    nameSpeakersHint:
+      "输入名字回车，会改名并记住声纹；下次开会自动认出来。",
+    nameSpeakersPlaceholder: "名字",
     conclusions: "结论",
     todos: "待办",
     pending:
@@ -182,6 +186,8 @@ export const zh = {
     waitingSound: "在等声音…",
     noTranscript: "还没有逐字稿",
     speaking: "说话中",
+    peopleInRoom: "在座的人",
+    nameVoiceHint: "输入名字，回车即改名并记住声纹",
     snapshotAlt: "截图 {time}",
     translationAria: "翻译",
     theirSpeech: "对方说的",
@@ -200,6 +206,9 @@ export const zh = {
     sameLanguage:
       "同传目标语言和你的语言相同，对方听到的还是原文；换一门对方语言。",
     midMeetingLanguage: "会中改语言只影响之后的新句子。",
+    endAppLeft: "看起来「{name}」的会议已经结束，{seconds} 秒后自动结束本场记录。",
+    endSilence: "已经有一阵没人说话了，{seconds} 秒后自动结束本场记录。",
+    keepGoing: "继续记录",
   },
   records: {
     title: "会议记录",
@@ -240,6 +249,11 @@ export const zh = {
     unnumbered: "未编号",
     aiGuess: "AI 猜：{name}",
     voiceNumber: "{number} 号声音",
+    rememberVoice: "记住声纹",
+    voiceRemembered: "✓ 已记声纹",
+    rememberVoiceHint: "仅存声纹特征向量，不保留录音；跨会议自动认出老面孔",
+    rememberVoiceNoVector: "历史会议没保存声纹特征；新版录制的会议可以一键记住",
+    voiceRememberedToast: "已记住「{name}」的声纹",
     myNotes: "我的笔记",
     myNotesHint: "会和星标句一起写进纪要",
     myNotesPlaceholder: "会上随手记的重点；保存后可以重新生成纪要。",
@@ -374,6 +388,34 @@ export const zh = {
     keepAudioHint: "开会时把两路声音写到本机，会后能点句回放；录音只留在这台电脑上。",
     retention: "录音保留天数",
     retentionHint: "0 表示一直保留；超过天数的录音在启动时自动删除。",
+    voiceLibraryTitle: "声纹库（{count}）",
+    voiceLibraryPill: "跨会议认人",
+    voiceLibraryBody:
+      "记住过的人下一场会议会自动认出；只保存声纹特征向量，不保留任何录音。",
+    voiceLibraryEmpty:
+      "还没有声纹。到「会议记录 → 发言人」里点「记住声纹」，下次开会就会自动认出。",
+    voiceLibrarySamples: "{count} 个样本",
+    voiceLibraryMerge: "合并到…",
+    voiceRemoveConfirm: "再点一次删除",
+    voiceRenamed: "名字已改",
+    voiceDuplicate: "已经有同名声纹了，用「合并到」把两条并成一条。",
+    voiceRemoved: "已删除这条声纹",
+    voiceMerged: "已合并两条声纹",
+    autoEnd: "会议自动开始与结束",
+    followMeetingApps: "会议软件挂断后自动结束本场记录",
+    followMeetingAppsHint:
+      "Zoom、腾讯会议、飞书、钉钉、Webex 等不再占用麦克风时，视为会议结束。",
+    silenceAfter: "没人说话超过",
+    minutes: "{minutes} 分钟",
+    silenceAction: "到时怎么处理",
+    silencePrompt: "先提醒再结束",
+    silenceEndNow: "直接结束",
+    silenceOff: "不处理",
+    silenceHint:
+      "会议软件还在通话时不计算静音；提醒期间可以点「继续记录」。",
+    meetingDetectPrompt: "检测到会议软件通话时提醒我开始记录",
+    meetingDetectPromptHint:
+      "持续占用麦克风 5 秒才提示一次；只提示，绝不自动开始录音。",
     startup: "启动",
     launchAtLogin: "登录时启动",
     launchAtLoginHint:

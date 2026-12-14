@@ -204,6 +204,13 @@ impl Tagger {
         self.centroids.len()
     }
 
+    /// 某个声音当前的质心（已归一化）；没有这个编号时返回 None。
+    pub fn centroid(&self, voice: i32) -> Option<Vec<f32>> {
+        usize::try_from(voice)
+            .ok()
+            .and_then(|index| self.centroids.get(index).cloned())
+    }
+
     pub fn is_empty(&self) -> bool {
         self.centroids.is_empty()
     }

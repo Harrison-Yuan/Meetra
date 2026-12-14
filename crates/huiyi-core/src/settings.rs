@@ -1,6 +1,7 @@
 use crate::error::Result;
 use crate::log;
 use crate::providers::{find_preset, ProviderPreset};
+use crate::watch::{EndConfig, Silence};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -257,6 +258,16 @@ impl AppSettings {
         }
     }
 
+    /// 自动结束的判定参数。静音分钟数至少按 1 分钟算，存坏值也不会立刻结束会议。
+    pub fn end_config(&self) -> EndConfig {
+        EndConfig {
+            follow_apps: self.follow_meeting_apps,
+            silence: Silence::parse(&self.silence_end),
+            silence_after: std::time::Duration::from_secs(self.silence_minutes.max(1) as u64 * 60),
+            ..EndConfig::default()
+        }
+    }
+
     pub fn load(path: &Path) -> Self {
         match std::fs::read_to_string(path) {
             Ok(text) => match serde_json::from_str::<Self>(&text) {
@@ -336,6 +347,24 @@ mod tests {
         .save(&path)
         .unwrap();
         assert_eq!(AppSettings::load(&path).meeting_mode, MeetingMode::Room);
+    }
+
+    #[test]
+    fn end_config_follows_the_saved_settings() {
+        let mut settings = AppSettings::default();
+        assert_eq!(settings.end_config().silence, Silence::Prompt);
+        assert_eq!(
+            settings.end_config().silence_after,
+            std::time::Duration::from_secs(600)
+        );
+        settings.silence_end = "End".into();
+        settings.silence_minutes = 0;
+        settings.follow_meeting_apps = false;
+        let config = settings.end_config();
+        assert_eq!(config.silence, Silence::End);
+        // 存成 0 分钟时按 1 分钟算，不会立刻把会议结束掉。
+        assert_eq!(config.silence_after, std::time::Duration::from_secs(60));
+        assert!(!config.follow_apps);
     }
 
     #[test]

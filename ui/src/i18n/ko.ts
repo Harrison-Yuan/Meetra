@@ -25,6 +25,7 @@ export const ko: Copy = {
     fetchingModels: "모델 목록을 가져오는 중…",
     modelsFetched: "모델 {count}개를 가져왔습니다",
     meetingStarted: "회의가 시작되었습니다",
+    rememberedVoice: "「{name}」의 성문을 기억했습니다",
     nothingSaved: "들은 내용이 없어 회의를 저장하지 않았습니다",
     notesCopied: "회의록이 복사되었습니다",
     shareExported: "공유 페이지를 다운로드 폴더로 내보냈습니다",
@@ -116,7 +117,6 @@ export const ko: Copy = {
     modelMissing:
       "인식 모델이 아직 다운로드되지 않았습니다. 회의를 시작하기 전에 다운로드하세요(약 {size} MB).",
     goDownload: "다운로드",
-    appRunning: "'{name}'이(가) 실행 중입니다. 회의를 시작할까요?",
     appUsingMic: "'{name}'이(가) 마이크를 사용 중입니다. 회의를 시작할까요?",
     notNow: "나중에",
   },
@@ -124,6 +124,10 @@ export const ko: Copy = {
     sentences: "{count}문장",
     notesGenerated: "회의록 생성됨",
     notesGenerating: "회의록 생성 중…",
+    nameSpeakers: "화자 이름 지정",
+    nameSpeakersHint:
+      "이름을 입력하고 Enter를 누르면 이름 변경과 성문 기억이 함께 됩니다. 다음 회의부터 자동으로 알아봅니다.",
+    nameSpeakersPlaceholder: "이름",
     conclusions: "결론",
     todos: "할 일",
     pending:
@@ -190,6 +194,8 @@ export const ko: Copy = {
     waitingSound: "소리를 기다리는 중…",
     noTranscript: "아직 받아쓰기가 없습니다",
     speaking: "말하는 중",
+    peopleInRoom: "참석자",
+    nameVoiceHint: "이름을 입력하고 Enter를 누르면 이름 변경과 성문 기억을 함께 합니다",
     snapshotAlt: "스크린샷 {time}",
     translationAria: "번역",
     theirSpeech: "상대방이 한 말",
@@ -208,6 +214,10 @@ export const ko: Copy = {
     sameLanguage:
       "동시통역 대상 언어가 내 언어와 같아 상대방은 여전히 원문을 듣게 됩니다. 상대방의 언어로 변경하세요.",
     midMeetingLanguage: "회의 중 언어 변경은 이후의 새 문장에만 적용됩니다.",
+    endAppLeft:
+      "‘{name}’ 회의가 끝난 것 같습니다. {seconds}초 후 이 기록을 자동으로 종료합니다.",
+    endSilence: "한동안 아무도 말하지 않았습니다. {seconds}초 후 이 기록을 자동으로 종료합니다.",
+    keepGoing: "계속 기록",
   },
   records: {
     title: "회의 기록",
@@ -250,6 +260,13 @@ export const ko: Copy = {
     unnumbered: "번호 없음",
     aiGuess: "AI 추측: {name}",
     voiceNumber: "{number}번 음성",
+    rememberVoice: "음성 기억",
+    voiceRemembered: "✓ 음성 기억됨",
+    rememberVoiceHint:
+      "성문 특징 벡터만 저장하고 녹음은 남기지 않습니다. 다음 회의에서 자동으로 알아봅니다.",
+    rememberVoiceNoVector:
+      "이전 회의는 성문을 저장하지 않았습니다. 새 버전으로 녹음한 회의는 한 번에 기억할 수 있습니다.",
+    voiceRememberedToast: "「{name}」의 성문을 기억했습니다",
     myNotes: "내 메모",
     myNotesHint: "별표 문장과 함께 회의록에 기록됩니다",
     myNotesPlaceholder:
@@ -388,6 +405,35 @@ export const ko: Copy = {
     keepAudioHint: "회의 중 두 오디오 채널을 이 Mac에 기록하여 회의 후 문장을 눌러 재생할 수 있습니다. 녹음은 이 컴퓨터에만 남습니다.",
     retention: "녹음 보관 일수",
     retentionHint: "0은 계속 보관을 의미합니다. 기간이 지난 녹음은 시작 시 자동으로 삭제됩니다.",
+    voiceLibraryTitle: "성문 라이브러리 ({count})",
+    voiceLibraryPill: "회의를 넘어 자동 인식",
+    voiceLibraryBody:
+      "기억한 사람은 다음 회의에서 자동으로 알아봅니다. 성문 특징 벡터만 저장하고 녹음은 남기지 않습니다.",
+    voiceLibraryEmpty:
+      "아직 성문이 없습니다. 「회의 기록 → 화자」에서 「음성 기억」을 누르면 다음 회의부터 자동으로 알아봅니다.",
+    voiceLibrarySamples: "샘플 {count}개",
+    voiceLibraryMerge: "병합 대상…",
+    voiceRemoveConfirm: "한 번 더 누르면 삭제",
+    voiceRenamed: "이름을 변경했습니다",
+    voiceDuplicate:
+      "같은 이름의 성문이 이미 있습니다. 「병합 대상…」으로 두 개를 하나로 합치세요.",
+    voiceRemoved: "이 성문을 삭제했습니다",
+    voiceMerged: "성문을 병합했습니다",
+    autoEnd: "회의 자동 시작 및 종료",
+    followMeetingApps: "회의 앱이 통화를 끝내면 기록 자동 종료",
+    followMeetingAppsHint:
+      "Zoom, Teams, Tencent Meeting, Feishu, DingTalk, Webex 등이 마이크를 쓰지 않으면 회의가 끝난 것으로 봅니다.",
+    silenceAfter: "무음이 이어지면",
+    minutes: "{minutes}분",
+    silenceAction: "그때 할 동작",
+    silencePrompt: "먼저 알린 뒤 종료",
+    silenceEndNow: "바로 종료",
+    silenceOff: "아무것도 하지 않음",
+    silenceHint:
+      "회의 앱이 통화 중일 때는 무음을 세지 않습니다. 카운트다운 중에는 ‘계속 기록’을 누를 수 있습니다.",
+    meetingDetectPrompt: "회의 앱이 통화 중이면 기록을 시작하도록 알림",
+    meetingDetectPromptHint:
+      "마이크를 5초 이상 계속 사용할 때만 한 번 알립니다. 절대 자동으로 녹음을 시작하지 않습니다.",
     startup: "시작",
     launchAtLogin: "로그인 시 시작",
     launchAtLoginHint:

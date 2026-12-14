@@ -12,6 +12,7 @@ use crate::glossary::Glossary;
 use crate::models::{AsrModel, ModelStore};
 use crate::session::LineFix;
 use crate::vad::{Vad, VadOptions};
+use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -258,6 +259,8 @@ pub struct ListenEngine {
     sender: Option<Sender<Job>>,
     worker: Option<JoinHandle<()>>,
     events: Arc<Mutex<Vec<ListenEvent>>>,
+    /// 识别线程更新、会议控制器按需读取的声音质心（已归一化）。
+    voice_centroids: Arc<Mutex<HashMap<i32, Vec<f32>>>>,
 }
 
 impl ListenEngine {
@@ -305,9 +308,20 @@ impl ListenEngine {
         let (sender, receiver) = mpsc::channel::<Job>();
         let events = Arc::new(Mutex::new(Vec::new()));
         let worker_events = Arc::clone(&events);
+        let voice_centroids = Arc::new(Mutex::new(HashMap::new()));
+        let worker_centroids = Arc::clone(&voice_centroids);
         let worker = thread::Builder::new()
             .name("huiyi-listen".into())
-            .spawn(move || run_worker(receiver, recognizer, worker_events, voiceprints, glossary))
+            .spawn(move || {
+                run_worker(
+                    receiver,
+                    recognizer,
+                    worker_events,
+                    worker_centroids,
+                    voiceprints,
+                    glossary,
+                )
+            })
             .map_err(|error| {
                 crate::error::CoreError::Message(format!("无法启动识别线程：{error}"))
             })?;
@@ -327,6 +341,7 @@ impl ListenEngine {
             sender: Some(sender),
             worker: Some(worker),
             events,
+            voice_centroids,
         })
     }
 
@@ -409,6 +424,14 @@ impl ListenEngine {
         }
     }
 
+    /// 某个声音当前的声音特征；用于持久化与跨会议声纹匹配。
+    pub fn voice_centroid(&self, voice: i32) -> Option<Vec<f32>> {
+        self.voice_centroids
+            .lock()
+            .ok()
+            .and_then(|centroids| centroids.get(&voice).cloned())
+    }
+
     /// 结束收听：把两路仍在说的内容也识别完，并等识别线程退出。
     pub fn finish(&mut self) {
         let Some(sender) = self.sender.take() else {
@@ -443,6 +466,7 @@ fn run_worker(
     receiver: Receiver<Job>,
     recognizer: Arc<Recognizer>,
     events: Arc<Mutex<Vec<ListenEvent>>>,
+    voice_centroids: Arc<Mutex<HashMap<i32, Vec<f32>>>>,
     voices: Option<Arc<Voiceprints>>,
     glossary: Option<Arc<Glossary>>,
 ) {
@@ -501,6 +525,13 @@ fn run_worker(
                         .as_ref()
                         .and_then(|prints| prints.embed(slice))
                         .map(|embedding| tagger.assign(&embedding));
+                    if let Some(voice) = voice {
+                        if let Some(centroid) = tagger.centroid(voice) {
+                            if let Ok(mut centroids) = voice_centroids.lock() {
+                                centroids.insert(voice, centroid);
+                            }
+                        }
+                    }
                     let offset = from as f64 / SAMPLE_RATE as f64;
                     let part_end = start + to as f64 / SAMPLE_RATE as f64;
                     found.push(ListenEvent::Final(HeardLine {

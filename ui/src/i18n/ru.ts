@@ -25,6 +25,7 @@ export const ru: Copy = {
     fetchingModels: "Загрузка списка моделей…",
     modelsFetched: "Найдено моделей: {count}",
     meetingStarted: "Встреча началась",
+    rememberedVoice: "Голос «{name}» запомнен",
     nothingSaved: "Ничего не услышано, встреча не сохранена",
     notesCopied: "Протокол скопирован",
     shareExported: "Страница для отправки сохранена в «Загрузки»",
@@ -118,14 +119,17 @@ export const ru: Copy = {
     modelMissing:
       "Модель распознавания ещё не загружена. Загрузите её до начала встречи (около {size} МБ).",
     goDownload: "Загрузить",
-    appRunning: "Обнаружено приложение «{name}». Начать встречу?",
-    appUsingMic: "Приложение «{name}» использует микрофон. Начать встречу?",
+    appUsingMic: "«{name}» использует микрофон. Начать встречу?",
     notNow: "Не сейчас",
   },
   result: {
     sentences: "Строк: {count}",
     notesGenerated: "Протокол готов",
     notesGenerating: "Составление протокола…",
+    nameSpeakers: "Назовите спикеров",
+    nameSpeakersHint:
+      "Введите имя и нажмите Enter — имя сохранится, а голос запомнится; на следующих встречах он будет узнан.",
+    nameSpeakersPlaceholder: "Имя",
     conclusions: "Решения",
     todos: "Задачи",
     pending:
@@ -193,6 +197,8 @@ export const ru: Copy = {
     waitingSound: "Ожидание звука…",
     noTranscript: "Расшифровки пока нет",
     speaking: "Говорит",
+    peopleInRoom: "В комнате",
+    nameVoiceHint: "Введите имя и нажмите Enter, чтобы переименовать и запомнить голос",
     snapshotAlt: "Снимок {time}",
     translationAria: "Перевод",
     theirSpeech: "Что говорит собеседник",
@@ -212,6 +218,11 @@ export const ru: Copy = {
       "Целевой язык перевода совпадает с вашим, поэтому собеседник услышит оригинал. Выберите другой язык.",
     midMeetingLanguage:
       "Смена языка во время встречи влияет только на новые предложения.",
+    endAppLeft:
+      "Похоже, встреча в «{name}» закончилась. Запись остановится автоматически через {seconds} с.",
+    endSilence:
+      "Никто давно не говорит. Запись остановится автоматически через {seconds} с.",
+    keepGoing: "Продолжить запись",
   },
   records: {
     title: "Записи встреч",
@@ -254,6 +265,13 @@ export const ru: Copy = {
     unnumbered: "Без номера",
     aiGuess: "Предположение AI: {name}",
     voiceNumber: "Голос {number}",
+    rememberVoice: "Запомнить голос",
+    voiceRemembered: "✓ Голос запомнен",
+    rememberVoiceHint:
+      "Сохраняется только вектор признаков, без аудио; на следующих встречах голос будет узнан.",
+    rememberVoiceNoVector:
+      "В старых встречах голосовые отпечатки не сохранялись; встречи, записанные новой версией, можно запомнить в один клик.",
+    voiceRememberedToast: "Голос «{name}» запомнен",
     myNotes: "Мои заметки",
     myNotesHint: "Попадут в протокол вместе с отмеченными строками",
     myNotesPlaceholder:
@@ -403,6 +421,35 @@ export const ru: Copy = {
     retention: "Срок хранения записей (дней)",
     retentionHint:
       "0 — хранить всегда; записи старше срока удаляются при запуске.",
+    voiceLibraryTitle: "Библиотека голосов ({count})",
+    voiceLibraryPill: "Узнаёт на других встречах",
+    voiceLibraryBody:
+      "Запомненных людей приложение узнаёт на следующих встречах; хранятся только векторы признаков, без аудио.",
+    voiceLibraryEmpty:
+      "Голосов пока нет. В «Записях встреч → Спикеры» нажмите «Запомнить голос», и на следующей встрече он будет узнан.",
+    voiceLibrarySamples: "Образцов: {count}",
+    voiceLibraryMerge: "Объединить с…",
+    voiceRemoveConfirm: "Нажмите ещё раз для удаления",
+    voiceRenamed: "Имя изменено",
+    voiceDuplicate:
+      "Голос с таким именем уже есть; используйте «Объединить с…», чтобы слить их.",
+    voiceRemoved: "Голос удалён",
+    voiceMerged: "Голоса объединены",
+    autoEnd: "Автоматический старт и конец встречи",
+    followMeetingApps: "Завершать запись, когда приложение встречи завершает звонок",
+    followMeetingAppsHint:
+      "Когда Zoom, Teams, Tencent Meeting, Feishu, DingTalk или Webex перестаёт использовать микрофон, встреча считается законченной.",
+    silenceAfter: "Остановить после тишины",
+    minutes: "{minutes} мин",
+    silenceAction: "Что делать",
+    silencePrompt: "Сначала напомнить, потом остановить",
+    silenceEndNow: "Остановить сразу",
+    silenceOff: "Ничего не делать",
+    silenceHint:
+      "Пока приложение встречи на звонке, тишина не считается; во время отсчёта можно нажать «Продолжить запись».",
+    meetingDetectPrompt: "Напоминать о записи, когда приложение встречи на звонке",
+    meetingDetectPromptHint:
+      "Напоминание появляется только после 5 секунд использования микрофона и никогда не запускает запись само.",
     startup: "Запуск",
     launchAtLogin: "Запускать при входе",
     launchAtLoginHint:

@@ -32,7 +32,7 @@ During a meeting the summary rolls about every 45 seconds; when it ends, a compl
 
 ### Speaker separation in the room
 
-When a meeting room has only one microphone, Meetra labels each person as Speaker 1, 2 and so on using voiceprints, switching labels in the live panel and record page as voices change. If the recording is kept, the whole meeting is re-diarized after it ends, splitting people who were merged into one line.
+When a meeting room has only one microphone, Meetra labels each person as Speaker 1, 2 and so on using voiceprints, switching labels in the live panel and record page as voices change. If the recording is kept, the whole meeting is re-diarized after it ends, splitting people who were merged into one line. People you remember go into an on-device voice library: type a name in the live panel's "In the room" row, or name them in the result card after the meeting, and later meetings will label them automatically. Only feature vectors are stored, never audio.
 
 ### Floating captions
 

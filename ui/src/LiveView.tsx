@@ -1,7 +1,8 @@
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   Camera,
   Captions,
+  Check,
   Mic,
   Mic2,
   MicOff,
@@ -23,6 +24,7 @@ import {
 } from "./languages";
 import { ModelDownloadRow } from "./ModelDownloadRow";
 import type {
+  MeetingEndPendingPayload,
   MeetingMode,
   MeetingNotes,
   MeetingState,
@@ -75,6 +77,46 @@ function ChannelChip({
   );
 }
 
+/// 会中给一个声音起名：回车或失焦提交，直接改名并记住声纹。
+function VoiceChip({
+  label,
+  name,
+  enrolled,
+  hint,
+  onSave,
+}: {
+  label: string;
+  name: string;
+  enrolled: boolean;
+  hint: string;
+  onSave: (name: string) => void;
+}) {
+  const [draft, setDraft] = useState(name);
+  useEffect(() => setDraft(name), [name]);
+  const commit = () => {
+    const next = draft.trim();
+    if (next && next !== name.trim()) onSave(next);
+  };
+  return (
+    <label className={`voice-chip ${enrolled ? "on" : ""}`} title={hint}>
+      {enrolled && <Check size={11} />}
+      <input
+        value={draft}
+        placeholder={label}
+        spellCheck={false}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            commit();
+            (event.target as HTMLInputElement).blur();
+          }
+        }}
+      />
+    </label>
+  );
+}
+
 interface Props {
   state: MeetingState;
   elapsed: number;
@@ -83,6 +125,12 @@ interface Props {
   micLevel: number;
   systemAudioLevel: number;
   lines: TranscriptLine[];
+  /** 声纹库会中认出的名字：声音编号 → 名字。 */
+  voiceNames?: Record<number, string>;
+  /** 已经记住声纹的声音；芯片上打勾。 */
+  voiceEnrolled?: Record<number, boolean>;
+  /** 给某个声音起名：改名并记住声纹。 */
+  onNameVoice: (voice: number, name: string) => void;
   /** 会议形式：线上分电脑 / 麦克风，线下多人共麦按声音分人。 */
   mode: MeetingMode;
   onModeChange: (mode: MeetingMode) => void;
@@ -122,6 +170,11 @@ interface Props {
   onToggleMic: () => void;
   onSnapshot: () => void;
   onDismissError: () => void;
+  /** 自动结束倒计时；null 表示没有。 */
+  endPending: MeetingEndPendingPayload | null;
+  /** 距离自动结束还有几秒。 */
+  endSeconds: number;
+  onKeepGoing: () => void;
 }
 
 export function LiveView({
@@ -131,6 +184,9 @@ export function LiveView({
   micLevel,
   systemAudioLevel,
   lines,
+  voiceNames,
+  voiceEnrolled,
+  onNameVoice,
   mode,
   onModeChange,
   notes,
@@ -161,6 +217,9 @@ export function LiveView({
   onToggleMic,
   onSnapshot,
   onDismissError,
+  endPending,
+  endSeconds,
+  onKeepGoing,
 }: Props) {
   const { t } = useI18n();
   const running = state === "listening";
@@ -169,6 +228,16 @@ export function LiveView({
   const room = mode === "Room";
   const [tab, setTab] = useState<"transcript" | "notes">("transcript");
   const numbers = room ? voiceNumbersFromLines(lines, null) : null;
+  // 会中已经开口的声音；按出场顺序排，新声音一出现就多一枚芯片。
+  const roomVoices = room
+    ? Array.from(
+        new Set(
+          lines
+            .map((line) => line.voice)
+            .filter((voice): voice is number => voice != null),
+        ),
+      ).sort((a, b) => a - b)
+    : [];
   // 会议和设置页共用同一个采集器：会中看的是「正在收听」，不是设置页的试听开关。
   const channelsLive = running;
 
@@ -180,6 +249,9 @@ export function LiveView({
         : { text: t.live.computer, tone: "them" };
     }
     const number = line.voice == null ? undefined : numbers?.get(line.voice);
+    // 声纹库认出了老面孔就直接显示名字，比「发言人 3」更好认。
+    const named = line.voice == null ? undefined : voiceNames?.[line.voice];
+    if (named) return { text: named, tone: "them" };
     return {
       text: number ? fill(t.common.speakerN, { number }) : t.common.speaker,
       tone: "them",
@@ -246,10 +318,48 @@ export function LiveView({
         </div>
       )}
 
+      {active && room && roomVoices.length > 0 && (
+        <div className="live-voices">
+          <span className="live-voices-label">
+            <Users size={12} />
+            {t.live.peopleInRoom}
+          </span>
+          {roomVoices.map((voice) => {
+            const number = numbers?.get(voice);
+            return (
+              <VoiceChip
+                key={voice}
+                label={
+                  number ? fill(t.common.speakerN, { number }) : t.common.speaker
+                }
+                name={voiceNames?.[voice] ?? ""}
+                enrolled={voiceEnrolled?.[voice] === true}
+                hint={t.live.nameVoiceHint}
+                onSave={(name) => onNameVoice(voice, name)}
+              />
+            );
+          })}
+        </div>
+      )}
+
       {error && (
         <div className="banner error live-banner">
           <span>{error}</span>
           <button onClick={onDismissError}>{t.common.close}</button>
+        </div>
+      )}
+
+      {active && endPending && (
+        <div className="banner warn live-banner">
+          <span>
+            {fill(
+              endPending.reason === "appLeft"
+                ? t.live.endAppLeft
+                : t.live.endSilence,
+              { name: endPending.name ?? "", seconds: endSeconds },
+            )}
+          </span>
+          <button onClick={onKeepGoing}>{t.live.keepGoing}</button>
         </div>
       )}
 

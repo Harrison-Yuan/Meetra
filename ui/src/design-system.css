@@ -1160,6 +1160,63 @@ input[type="range"]::-webkit-slider-thumb {
   font-size: var(--text-2xs);
 }
 
+/* 会中在座的人：起名回车即记住声纹，下一场自动认出。 */
+.live-voices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.live-voices-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--hs-text-3);
+  font-size: var(--text-2xs);
+}
+
+.voice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--hs-stroke-strong);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--hs-text-2);
+  font-size: var(--text-2xs);
+  transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+
+.voice-chip:focus-within {
+  border-color: rgba(129, 140, 248, 0.55);
+}
+
+.voice-chip.on {
+  border-color: rgba(52, 211, 153, 0.4);
+  background: rgba(16, 185, 129, 0.14);
+  color: #a7f3d0;
+}
+
+.voice-chip input {
+  min-width: 72px;
+  max-width: 132px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.voice-chip input::placeholder {
+  color: var(--hs-text-3);
+}
+
+.voice-chip input:focus {
+  outline: none;
+}
+
 .channel-chip {
   display: inline-flex;
   align-items: center;
@@ -2000,6 +2057,41 @@ input[type="range"]::-webkit-slider-thumb {
 
 .result-meta {
   color: var(--hs-text-3);
+}
+
+/* 结果卡里直接给发言人起名并记住，不再跳去记录页找。 */
+.result-voices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.result-voices .voice-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.result-voices .speaker {
+  min-width: 76px;
+  color: var(--hs-text-3);
+}
+
+.result-voices input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--hs-stroke-strong);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--hs-text-1);
+  font: inherit;
+}
+
+.result-voices input:focus {
+  outline: none;
+  border-color: rgba(129, 140, 248, 0.55);
 }
 
 .result-block h3 {

@@ -10,7 +10,6 @@ import type {
   GlossaryTerm,
   HotkeyStatus,
   InterpretResult,
-  MeetingApp,
   MeetingState,
   MeetingStatus,
   MicUsage,
@@ -32,6 +31,7 @@ import type {
   VoiceCloneProvider,
   VoiceCloneSettings,
   VoiceInfo,
+  VoiceProfileInfo,
   VoiceSample,
   SyncPreset,
   SyncSecretStatus,
@@ -122,6 +122,15 @@ export const api = {
   renameSpeaker: (id: string, voice: number, name: string) =>
     invoke<void>("rename_speaker", { id, voice, name }),
   sessionVoices: (id: string) => invoke<VoiceInfo[]>("session_voices", { id }),
+  voiceLibrary: () => invoke<VoiceProfileInfo[]>("voice_library"),
+  enrollVoice: (sessionId: string, voice: number, name: string) =>
+    invoke<boolean>("enroll_voice", { sessionId, voice, name }),
+  renameVoiceProfile: (id: string, name: string) =>
+    invoke<void>("rename_voice_profile", { id, name }),
+  removeVoiceProfile: (id: string) =>
+    invoke<boolean>("remove_voice_profile", { id }),
+  mergeVoiceProfiles: (fromId: string, intoId: string) =>
+    invoke<boolean>("merge_voice_profiles", { fromId, intoId }),
   setSessionTemplate: (id: string, templateId: string) =>
     invoke<void>("set_session_template", { id, templateId }),
   deleteSession: (id: string) => invoke<boolean>("delete_session", { id }),
@@ -195,7 +204,9 @@ export const api = {
   launchAtLoginStatus: () => invoke<boolean>("launch_at_login_status"),
   setLaunchAtLogin: (enabled: boolean) =>
     invoke<boolean>("set_launch_at_login", { enabled }),
-  meetingApps: () => invoke<MeetingApp[]>("meeting_apps"),
+  keepGoingMeeting: () => invoke<void>("keep_going_meeting"),
+  dismissMeetingDetect: (appId: string) =>
+    invoke<void>("dismiss_meeting_detect", { appId }),
   hotkeyStatus: () => invoke<HotkeyStatus>("hotkey_status"),
   openPrivacySettings: (pane: string) =>
     invoke<void>("open_privacy_settings", { pane }),

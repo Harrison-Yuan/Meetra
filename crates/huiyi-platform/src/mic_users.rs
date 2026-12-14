@@ -3,10 +3,13 @@
 //! macOS 没有公开 API 直接回答「这台输入设备正被哪些进程采集」。这里组合两个公开信号：
 //!
 //! 1. 默认输入设备的 `kAudioDevicePropertyDeviceIsRunningSomewhere` —— 当前有没有进程在采集；
-//! 2. `kAudioHardwarePropertyTranslatePIDToProcessObject` —— 某个进程是不是 CoreAudio 客户端。
+//! 2. 进程对象列表的 `kAudioProcessPropertyIsRunningInput`（macOS 14.2+）—— 谁真的在采集输入。
 //!
-//! 再和正在运行的会议应用取交集，得到「大概率正在用麦克风」的列表。结果只用于界面提示，
-//! 不触发任何自动行为，所以查询失败时统一标记 `unknown`，让界面明说判断不了。
+//! 旧系统没有进程对象列表时，退回 `kAudioHardwarePropertyTranslatePIDToProcessObject`：
+//! 只能判断「是不是 CoreAudio 客户端」，比前者宽泛。
+//!
+//! 再和正在运行的会议应用取交集，得到「大概率正在用麦克风」的列表。结果只用于界面提示与
+//! 自动结束判定，不触发任何自动行为，所以查询失败时统一标记 `unknown`，让界面明说判断不了。
 
 use serde::Serialize;
 
@@ -52,6 +55,9 @@ mod imp {
     const PROPERTY_DEFAULT_INPUT_DEVICE: u32 = fourcc(b"dIn ");
     const PROPERTY_DEVICE_IS_RUNNING_SOMEWHERE: u32 = fourcc(b"gone");
     const PROPERTY_TRANSLATE_PID_TO_PROCESS_OBJECT: u32 = fourcc(b"id2p");
+    const PROPERTY_PROCESS_OBJECT_LIST: u32 = fourcc(b"prs#");
+    const PROPERTY_PROCESS_PID: u32 = fourcc(b"ppid");
+    const PROPERTY_PROCESS_IS_RUNNING_INPUT: u32 = fourcc(b"piri");
 
     const NO_ERROR: i32 = 0;
     const AUDIO_OBJECT_UNKNOWN: u32 = 0;
@@ -147,17 +153,81 @@ mod imp {
         }
     }
 
+    /// 正在采集输入的进程 pid（macOS 14.2+ 的进程对象列表）。
+    /// 系统太旧读不到时返回 None，由调用方退回宽泛的判断。
+    pub fn input_pids() -> Option<std::collections::HashSet<i32>> {
+        let address = AudioObjectPropertyAddress {
+            selector: PROPERTY_PROCESS_OBJECT_LIST,
+            scope: SCOPE_GLOBAL,
+            element: ELEMENT_MAIN,
+        };
+        // 列表是 AudioObjectID 数组；64 个客户端已经远超过一台机器的常见规模。
+        let mut buffer = [0u8; 4 * 64];
+        let size = unsafe { property_bytes(AUDIO_OBJECT_SYSTEM, &address, None, &mut buffer) }?;
+        let mut pids = std::collections::HashSet::new();
+        for chunk in buffer[..size].chunks_exact(4) {
+            let object = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            if object == AUDIO_OBJECT_UNKNOWN {
+                continue;
+            }
+            let pid_address = AudioObjectPropertyAddress {
+                selector: PROPERTY_PROCESS_PID,
+                scope: SCOPE_GLOBAL,
+                element: ELEMENT_MAIN,
+            };
+            let mut pid_bytes = [0u8; 4];
+            let Some(pid_size) =
+                (unsafe { property_bytes(object, &pid_address, None, &mut pid_bytes) })
+            else {
+                continue;
+            };
+            if pid_size < 4 {
+                continue;
+            }
+            let running_address = AudioObjectPropertyAddress {
+                selector: PROPERTY_PROCESS_IS_RUNNING_INPUT,
+                scope: SCOPE_GLOBAL,
+                element: ELEMENT_MAIN,
+            };
+            let mut running = [0u8; 4];
+            let Some(running_size) =
+                (unsafe { property_bytes(object, &running_address, None, &mut running) })
+            else {
+                continue;
+            };
+            if running_size < 4 || u32::from_le_bytes(running) == 0 {
+                continue;
+            }
+            pids.insert(i32::from_le_bytes(pid_bytes));
+        }
+        Some(pids)
+    }
+
     /// 疑似正在用麦克风的会议应用。
     pub fn users() -> Vec<MicUser> {
-        running_meeting_apps()
-            .into_iter()
-            .filter(|app| app.pid > 0 && is_audio_client(app.pid))
-            .map(|app| MicUser {
-                name: app.name,
-                bundle_id: app.bundle_id,
-                pid: app.pid,
-            })
-            .collect()
+        let apps = running_meeting_apps();
+        match input_pids() {
+            // 进程对象列表能给出「正在采集输入」，只认它。
+            Some(pids) => apps
+                .into_iter()
+                .filter(|app| app.pid > 0 && pids.contains(&app.pid))
+                .map(|app| MicUser {
+                    name: app.name,
+                    bundle_id: app.bundle_id,
+                    pid: app.pid,
+                })
+                .collect(),
+            // 旧系统只能判断「是不是 CoreAudio 客户端」，比实际采集宽泛。
+            None => apps
+                .into_iter()
+                .filter(|app| app.pid > 0 && is_audio_client(app.pid))
+                .map(|app| MicUser {
+                    name: app.name,
+                    bundle_id: app.bundle_id,
+                    pid: app.pid,
+                })
+                .collect(),
+        }
     }
 }
 
@@ -222,6 +292,14 @@ mod tests {
                 assert!(!user.name.is_empty());
                 assert!(user.pid > 0);
             }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn input_probe_does_not_panic() {
+        if let Some(pids) = imp::input_pids() {
+            assert!(pids.iter().all(|pid| *pid > 0));
         }
     }
 }

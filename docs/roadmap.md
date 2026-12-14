@@ -126,7 +126,7 @@ HUIYI_DATA=/tmp/huiyi-rust-dev ./scripts/cargo-macos.sh run -p huiyi-rust
 - `HuiYi/MainWindow.*`（记录）→ `ui/src/App.tsx` 与列表视图组件
 - `HuiYi/SettingsWindow.*` → `ui/src/SettingsView.tsx`
 
-未移植（C# 有、Rust 暂时没有）：`Speech/RemoteAsr.cs`（远程识别）、`Speech/BilibiliAudio.cs`、`Speech/VideoDownload.cs`（视频下载）、`MeetingQa.cs`（会议问答）、`MeetingRedo.cs`（重做发言人）、`MeetingStartWatch.cs`、`MeetingEndWatch.cs`（会议自动开始/结束监听）、`StableDraft.cs`（草稿稳定化）、`JsonMend.cs`（模型输出 JSON 修补）。
+未移植（C# 有、Rust 暂时没有）：`Speech/RemoteAsr.cs`（远程识别）、`Speech/BilibiliAudio.cs`、`Speech/VideoDownload.cs`（视频下载）、`MeetingQa.cs`（会议问答）、`MeetingRedo.cs`（重做发言人）、`StableDraft.cs`（草稿稳定化）、`JsonMend.cs`（模型输出 JSON 修补）。
 
 UI 参考（只参考交互与信息结构）：
 
@@ -383,7 +383,7 @@ UI 参考（只参考交互与信息结构）：
   - [x] 会后整场重新分人（`huiyi-core::rediarize`：pyannote 3.0 分段 + CAM++ 全剧聚类；会议结束、保留录音时后台自动重算）
   - [x] 线下多人会议（`meetingMode: Room`）：只有麦克风时整路按声音分人——麦克风行记 `them`、会话落 `mode: Room`，实时面板与记录页显示「发言人 N」，开会时不启动系统声音采集
   - [ ] 重叠语音（抢话）拆分（需要多通道采集或语音分离模型，单麦做不到）
-  - [ ] 跨会议声纹库（未移植：同步侧已预留元数据接入点）
+  - [x] 跨会议声纹库（`huiyi-core::voice_library`：只存归一化向量、同名加权融合、相似度 ≥ 0.62 且领先 0.05 才认人；会中 `voice-guess`、记录页「记住声纹」、设置页声纹库）
 - [x] 发言人命名（`huiyi-core::speakers`）
   - [x] 用户改名（会议详情里按声音改，写回 `voiceNames`）
   - [ ] AI 猜名 + 证据（未做：`speakers::labels` 只消费已有的 `voiceGuesses`，没有生成它的 AI 步骤）
@@ -475,7 +475,7 @@ UI 参考（只参考交互与信息结构）：
 - [x] 音色
   - [x] 云端音色克隆（`huiyi-core::voice_clone`：硅基流动 / 阿里云百炼 / MiniMax 三家；multipart 上传样本、SSE/JSON 解出音频，统一 24 kHz PCM；密钥优先独立保存，其次复用同平台 AI 服务）
   - [x] 声音样本录制（`voice_sample_start/stop` 录 16 kHz 参考朗读，写到 `voice-samples/*.wav`；设置页「录制复刻」一键上传）
-  - [ ] 声音库（跨会议声纹库，见 M6「跨会议声纹库」）
+  - [x] 声音库（跨会议声纹库，见 M6「跨会议声纹库」）
 
 验收：
 
@@ -509,7 +509,7 @@ UI 参考（只参考交互与信息结构）：
   - [x] AES-256-GCM 端到端加密（`sync::crypto`：GZip + `HYE1` 线格式 + PBKDF2-SHA256 20 万次 + 密钥校验串）
   - [x] 失败重试、状态展示（清单 If-Match 冲突重试 3 次；Tauri `sync-status` 事件 + 设置页显示上次同步/最近结果/错误；会议结束后自动同步）
   - [x] 清单对账·会话（`sync::engine::sync`：已结束会议双向增量、删除墓碑、`manifest.dat` 乐观锁重试、本地 `sync-state.json`）
-  - [x] 元数据 blob 同步（`sync::metadata`：词库 / 用户模板 / 分组与归档，`meta/*.dat`；内置模板不参与，删除墓碑 90 天；声纹库待 M6 跨会议声纹库落地后接入）
+  - [x] 元数据 blob 同步（`sync::metadata`：词库 / 用户模板 / 分组与归档，`meta/*.dat`；内置模板不参与，删除墓碑 90 天；声纹库文件仍未接入同步）
 - [x] 配置配对
   - [x] 二维码生成（`pairing::qr_svg`，`HYP1:` 配对码渲染成 SVG）
   - [x] 扫码/粘贴导入（桌面端支持粘贴码 + 口令导入；拍照扫码留给手机端）
@@ -578,8 +578,8 @@ UI 参考（只参考交互与信息结构）：
 - [x] 系统集成
   - [x] 单实例（`tauri-plugin-single-instance`：第二次启动只唤起主窗口）
   - [x] 登录启动（`login_item`：`SMAppService.mainAppService` 的 register/unregister，状态以系统登录项为准；需 macOS 13）
-  - [x] 会议应用检测（`apps::running_meeting_apps` 读 NSWorkspace 进程列表，认 Zoom / 腾讯会议 / 飞书 / 钉钉 / Teams / Webex / FaceTime；界面在空闲时提示「要开始记录吗」）
-  - [x] 谁在用麦克风（`mic_users::mic_usage`：默认输入设备的 `kAudioDevicePropertyDeviceIsRunningSomewhere` 判断有没有人在采集，再用 `kAudioHardwarePropertyTranslatePIDToProcessObject` 筛出是 CoreAudio 客户端的会议应用；横幅会显示「正在使用麦克风」）
+  - [x] 会议自动开始（`watch::MeetingStartWatch`：后台每 2 秒读「谁在占用麦克风」，持续 5 秒才提示一次「要开始会议吗」；只提示，绝不自动开录；「不用」后本场通话不再提示）
+  - [x] 谁在用麦克风（`mic_users::mic_usage`：默认输入设备的 `kAudioDevicePropertyDeviceIsRunningSomewhere` 判断有没有人在采集；进程对象列表 + `kAudioProcessPropertyIsRunningInput`（`piri`）精确到正在采集输入的会议应用，旧系统回退 `kAudioHardwarePropertyTranslatePIDToProcessObject`；横幅会显示「正在使用麦克风」）
   - [x] 截图插图（`snip::capture_interactive` 调 `screencapture -i` 选区截图，存进会议文件夹 `snapshots/`；实时面板显示缩略图，结束会议时随 `session.json` 的 `snapshots` 落盘）
   - [x] 菜单栏菜单（打开会译 / 显示隐藏字幕 / 开始会议 / 结束会议 / 退出）
   - [x] 通知（`notify::notify` 走 `NSUserNotification`：会议已保存、纪要已生成各提示一次）
@@ -599,7 +599,8 @@ UI 参考（只参考交互与信息结构）：
 - 菜单栏菜单加「显示/隐藏字幕」。
 - `cargo check -p huiyi-rust`、`npm --prefix ui run build`、`cargo tauri build --debug --bundles app` 均通过；启动 `.app` 后进程稳定运行，退出正常。未在 Zoom / 腾讯会议 / 录屏软件里肉眼确认防截屏与全屏置顶。
 - 登录启动 `huiyi-platform::login_item`：链接 `ServiceManagement` 框架，用 `objc2` 发消息调 `SMAppService.mainAppService` 的 `registerAndReturnError:` / `unregisterAndReturnError:`，状态读 `status`（1 已启用、2 待用户批准）。设置页开关直接调 `set_launch_at_login`，返回值以系统登录项为准并写回 `settings.json`；非 macOS 是空实现。未在真机注册验证（需要把 `.app` 放到 /Applications 再开机看）。
-- 会议应用检测 `huiyi-platform::apps`：`NSWorkspace.sharedWorkspace().runningApplications()` 遍历，按 bundle id 匹配 9 个常见会议软件，返回 `{bundleId, name}`；新增单测只验证不 panic 且字段非空。主窗口空闲时每 20 秒轮询（受 `meetingDetectPrompt` 控制），发现会议软件就在顶部提示「要开始记录吗」，可以直接开会议或忽略。
+- 会议自动开始与结束（2026-12-14）：核心层新增 `huiyi-core::watch`，把 C# 的 `MeetingStartWatch` / `MeetingEndWatch` 原样移植成纯逻辑并配 12 个单测。后台 `huiyi-meeting-watch` 线程每 2 秒调一次 `mic_usage()`，用「正在占用麦克风的会议应用」驱动两个判定：空闲时持续 5 秒才提示一次「要开始会议吗」（`meeting-detect` 事件，界面横幅可「开始会议 / 不用」，`dismiss_meeting_detect` 让本场通话不再提示）；会中会议软件松开麦克风（挂断，30 秒宽限）或超过设定时长没人说话时，按 `silenceEnd`（先提醒 60 秒倒计时 / 直接结束 / 不处理）推 `meeting-end-pending`，界面显示倒计时与「继续记录」（`keep_going_meeting`）。会议软件还在通话时静音不计数；整场一句话没有时按「没人说话」直接收尾。顺带把 `mic_users` 的判定从「是不是 CoreAudio 客户端」升级为进程对象列表的 `kAudioProcessPropertyIsRunningInput`（selector `piri`，macOS 14.2+；旧系统回退 `id2p`），避免后台开着的会议软件被误判成通话中把静音结束顶掉。自动结束走 `stop_meeting_now`，与手动结束共用保存、重分人、纪要与通知逻辑；挂断时把结束时间回拨 30 秒。设置页新增「会议自动开始与结束」卡片，激活了原先只有字段没有消费者的 `followMeetingApps` / `silenceEnd` / `silenceMinutes` / `meetingDetectPrompt`。验证：`cargo test --workspace` 通过、`npm --prefix ui run build` 通过；本机 `input_pids()` 能读到 39 个进程对象且 `piri` 读取成功（当前无人采集时为空）。未在真机用 Zoom / 腾讯会议确认「挂断」与「持续占用麦克风」的正向 case。
+- 旧版会议应用检测（后来被上面的去抖逻辑替换）：`NSWorkspace.sharedWorkspace().runningApplications()` 遍历，按 bundle id 匹配 9 个常见会议软件，返回 `{bundleId, name}`；主窗口空闲时每 20 秒轮询（受 `meetingDetectPrompt` 控制），发现会议软件就在顶部提示「要开始记录吗」。
 - 菜单栏：加「开始会议」「结束会议」，直接复用 `start_meeting` / `stop_meeting`（走同一套事件与保存逻辑）；开始后顺带把主窗口叫到前台。
 - `cargo test -p huiyi-platform` 4 项通过（apps 新增 1 项）；`.app` 启动、退出正常。
 - 截图插图：`MeetingSnapshot` 早就在 `session.json` 里预留了字段，这次接上产出端。`snip` 用系统 `screencapture -i -x -t png`（十字选区、Esc 取消都是系统行为），命令 `capture_snapshot` 在会议进行中截图存到会话文件夹 `snapshots/<毫秒时间戳>.png`，同时 `MeetingController::add_snapshot` 写进内存里的 session，结束会议时随 `session.json` 落盘；`session_snapshot_data` 把 PNG 读成 data URL 给界面当缩略图。实时面板新增「截图插入」按钮与截图条（带时间戳），Esc 取消只提示不报错。
@@ -681,8 +682,8 @@ UI 参考（只参考交互与信息结构）：
 功能缺口（参考实现有、这里没做）：
 
 - 视频链接导入、Word `.docx` 导出（M5）
-- 跨会议声纹库、AI 猜名、词库拼音/繁简匹配与 AI 二次确认（M6）
-- C# 的 `RemoteAsr`、`BilibiliAudio`、`VideoDownload`、`MeetingQa`、`MeetingRedo`、`MeetingStartWatch`、`MeetingEndWatch`、`StableDraft`、`JsonMend` 未移植
+- AI 猜名、词库拼音/繁简匹配与 AI 二次确认（M6）
+- C# 的 `RemoteAsr`、`BilibiliAudio`、`VideoDownload`、`MeetingQa`、`MeetingRedo`、`StableDraft`、`JsonMend` 未移植
 
 需要外部条件：
 
@@ -697,7 +698,7 @@ UI 参考（只参考交互与信息结构）：
 - SMAppService 开机启动
 - 交互式选区截图与系统通知
 - 首次启动引导点「开始使用」后的写回，以及下次启动直接进主界面
-- 「谁在用麦克风」的正向 case（开着会议或录屏）
+- 「谁在用麦克风」与自动开始/结束的正向 case（开着会议或录屏）
 - 导入 30 分钟 MP4（需要装 ffmpeg）
 - 点句回放的听感
 
@@ -954,6 +955,7 @@ M11a 能换目录，但换得不放心：外置盘拔掉后静默退回临时目
 
 ### P1 会前自动化与信任
 
+- [x] 会议自动开始/结束（不含日历，2026-12-14）：会议软件持续占用麦克风时提示「要开始会议吗」；挂断或长时间没人说话时按设置提醒倒计时或直接结束。验收：只提示、不自动偷录；倒计时期间可点「继续记录」。
 - [ ] 日历接入（macOS EventKit）：会前提醒、议程带入模板、开始/结束自动切换。验收：日历会议开始前提示并一键开录；会议结束后自动停止并生成纪要。
 - [ ] 自检中心：开始会议前检查磁盘空间、麦克风/屏幕录制权限、默认输入输出、模型完整性。验收：任一失败给出可执行入口；全部通过时不打扰。
 - [ ] 诊断导出：一键打包日志与版本信息，排除逐字稿、译文与密钥。验收：导出包能在不暴露会议内容的前提下定位启动、权限与设备问题。
@@ -962,7 +964,7 @@ M11a 能换目录，但换得不放心：外置盘拔掉后静默退回临时目
 
 ### P2 长期能力
 
-- [ ] 声纹身份跨会议：把发言人绑定到联系人，跨会议自动认人。
+- [ ] 声纹身份绑定联系人（跨会议按声纹自动认人已落地，见 M6；通讯录绑定未做）。
 - [ ] 会议知识库与问答：跨会议检索与问答（README 已列为未实现）。
 - [ ] Windows 功能对齐：WASAPI 系统声音、全局快捷键、字幕穿透与防截屏、NSIS 安装。
 - [ ] 分发与更新：Developer ID 签名、公证、应用内下载更新与回滚。
@@ -997,6 +999,22 @@ M11a 能换目录，但换得不放心：外置盘拔掉后静默退回临时目
 - 未做：托盘菜单、系统权限引导、快捷键提示等 Rust 侧原生文案仍为中文，后续可把 locale 下发到平台层
 - 未验证：五个语言的真机逐页走查、长文案（日/俄）在窄窗口下的换行与截断
 - 验证：`npm --prefix ui run build`（tsc + vite）通过
+
+---
+
+## 跨会议声纹库（2026-12-14）
+
+跟 C# 版的 `VoiceLibrary.cs` 对齐：记住过的人下一场会议自动认出来；只存归一化声纹向量，不存音频。
+
+- [x] 领域层 `huiyi-core::voice_library`：`voice-library.json`（camelCase、ISO-8601）；同名按样本数加权融合（权重 clamp 1–10、样本上限 100），融合后重新归一化；认人要同时满足相似度 ≥ 0.62 且领先第二名 ≥ 0.05，拿不准宁可继续叫「发言人 N」
+- [x] 声纹来源：识别线程把每个声音的实时质心写进共享表（`ListenEngine::voice_centroid`）；会议控制器按 2 的幂把质心落盘到 `session.voice_vectors`，听满两句才开始找老面孔
+- [x] 会中命中推 `voice-guess` 事件，实时面板直接把「发言人 3」换成名字；已手动改名或已有人工/AI 结果的声音不覆盖，名字已被别的声音占用时放弃
+- [x] 会中「在座的人」芯片：声音一开口就出现，输入名字回车即改名并记住声纹，芯片变绿打勾；会后结果卡也直接列出本场声音，同一处完成改名 + 记住，不用再跳记录页
+- [x] 记录页发言人行保留「记住声纹 / ✓ 已记声纹」（给历史会议补记）：有向量且填了名字才可点；只登记特征、不保留录音
+- [x] 设置 →「常规 → 声纹库（N）」：改名（重名提示可合并）、合并两条、删除（二次确认）
+- [x] 五语文案同步；README 与本节更新
+- 验证：`cargo test --workspace` 通过（`voice_library` 7 个单测：持久化、同名融合、领先才认人、改名去重、合并、删除、零向量拒绝；`meeting` 新增「手动改名优先于自动猜测」单测）；`npm --prefix ui run build`（tsc + vite）通过
+- 未验证：真机开会走一遍「记住 → 下一场自动认出」；声纹库跨设备同步（`sync::metadata` 还没接）
 
 ---
 

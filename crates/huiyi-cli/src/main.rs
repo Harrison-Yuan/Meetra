@@ -484,6 +484,8 @@ fn cmd_meeting(args: &[String]) -> Result<(), String> {
             translate: options.translate,
             keep_audio: options.keep_audio,
             mode: MeetingMode::Online,
+            end: huiyi_core::watch::EndConfig::default(),
+            voice_library: None,
         },
     )
     .map_err(|error| error.to_string())?;
@@ -516,6 +518,7 @@ fn cmd_meeting(args: &[String]) -> Result<(), String> {
                     }
                 }
                 MeetingEvent::Partial { .. } => partials += 1,
+                MeetingEvent::VoiceGuess { name, .. } => println!("（声纹库认出：{name}）"),
                 MeetingEvent::State(_) => {}
             }
         }

@@ -25,6 +25,7 @@ export const en: Copy = {
     fetchingModels: "Fetching the model list…",
     modelsFetched: "Found {count} models",
     meetingStarted: "Meeting started",
+    rememberedVoice: "Remembered the voiceprint for “{name}”",
     nothingSaved: "Nothing was heard; the meeting was not saved",
     notesCopied: "Summary copied",
     shareExported: "Share page exported to Downloads",
@@ -116,7 +117,6 @@ export const en: Copy = {
     modelMissing:
       "The recognition model has not been downloaded yet. Download it before starting a meeting (about {size} MB).",
     goDownload: "Download",
-    appRunning: "“{name}” is running. Start a meeting?",
     appUsingMic: "“{name}” is using the microphone. Start a meeting?",
     notNow: "Not now",
   },
@@ -124,6 +124,10 @@ export const en: Copy = {
     sentences: "{count} lines",
     notesGenerated: "Summary ready",
     notesGenerating: "Writing summary…",
+    nameSpeakers: "Name the speakers",
+    nameSpeakersHint:
+      "Type a name and press Enter to rename and remember the voiceprint; later meetings will recognise them.",
+    nameSpeakersPlaceholder: "Name",
     conclusions: "Decisions",
     todos: "Action items",
     pending:
@@ -190,6 +194,8 @@ export const en: Copy = {
     waitingSound: "Waiting for sound…",
     noTranscript: "No transcript yet",
     speaking: "Speaking",
+    peopleInRoom: "In the room",
+    nameVoiceHint: "Type a name and press Enter to rename and remember the voiceprint",
     snapshotAlt: "Screenshot {time}",
     translationAria: "Translation",
     theirSpeech: "What they say",
@@ -209,6 +215,11 @@ export const en: Copy = {
       "The interpretation target is the same as your language, so the other side still hears the original. Pick a different language.",
     midMeetingLanguage:
       "Changing the language mid-meeting only affects new sentences.",
+    endAppLeft:
+      "Looks like the meeting in “{name}” has ended. This recording will stop automatically in {seconds} s.",
+    endSilence:
+      "Nobody has spoken for a while. This recording will stop automatically in {seconds} s.",
+    keepGoing: "Keep recording",
   },
   records: {
     title: "Meetings",
@@ -251,6 +262,13 @@ export const en: Copy = {
     unnumbered: "Unnumbered",
     aiGuess: "AI guess: {name}",
     voiceNumber: "Voice {number}",
+    rememberVoice: "Remember voice",
+    voiceRemembered: "✓ Voice remembered",
+    rememberVoiceHint:
+      "Only the feature vector is saved, never audio; later meetings will recognise this face.",
+    rememberVoiceNoVector:
+      "Older meetings didn't save voiceprints; meetings recorded with the new version can remember them in one click.",
+    voiceRememberedToast: "Remembered the voiceprint for “{name}”",
     myNotes: "My notes",
     myNotesHint: "Written into the summary together with starred lines",
     myNotesPlaceholder:
@@ -400,6 +418,35 @@ export const en: Copy = {
     retention: "Recording retention (days)",
     retentionHint:
       "0 keeps recordings forever; recordings older than the limit are deleted at startup.",
+    voiceLibraryTitle: "Voice library ({count})",
+    voiceLibraryPill: "Recognised across meetings",
+    voiceLibraryBody:
+      "People you remember are recognised automatically in later meetings; only feature vectors are stored, never audio.",
+    voiceLibraryEmpty:
+      "No voiceprints yet. Open a meeting's speakers and click “Remember voice”; the next meeting will recognise them.",
+    voiceLibrarySamples: "{count} samples",
+    voiceLibraryMerge: "Merge into…",
+    voiceRemoveConfirm: "Click again to delete",
+    voiceRenamed: "Name updated",
+    voiceDuplicate:
+      "A voiceprint with that name already exists; use “Merge into…” to combine them.",
+    voiceRemoved: "Voiceprint deleted",
+    voiceMerged: "Voiceprints merged",
+    autoEnd: "Automatic meeting start & end",
+    followMeetingApps: "End the recording when the meeting app hangs up",
+    followMeetingAppsHint:
+      "When Zoom, Teams, Tencent Meeting, Feishu, DingTalk or Webex stops using the microphone, the meeting is treated as over.",
+    silenceAfter: "Stop after silence of",
+    minutes: "{minutes} min",
+    silenceAction: "What to do then",
+    silencePrompt: "Prompt first, then stop",
+    silenceEndNow: "Stop right away",
+    silenceOff: "Do nothing",
+    silenceHint:
+      "Silence is ignored while a meeting app is still in a call; you can click “Keep recording” during the countdown.",
+    meetingDetectPrompt: "Remind me to record when a meeting app is in a call",
+    meetingDetectPromptHint:
+      "Prompts only after the app has used the microphone for 5 seconds — it never starts recording on its own.",
     startup: "Startup",
     launchAtLogin: "Launch at login",
     launchAtLoginHint:

@@ -199,6 +199,8 @@ pub struct VoiceInfo {
     /// AI 猜的名字（用户没改名时显示）。
     pub guess: Option<String>,
     pub lines: usize,
+    /// 这场会议保存了该声音的声纹特征，可以「记住声纹」。
+    pub has_vector: bool,
 }
 
 pub fn voices(session: &Session) -> Vec<VoiceInfo> {
@@ -227,6 +229,11 @@ pub fn voices(session: &Session) -> Vec<VoiceInfo> {
                 .and_then(|guesses| guesses.get(&voice.to_string()).cloned())
                 .map(|guess| guess.name),
             lines,
+            has_vector: session
+                .voice_vectors
+                .as_ref()
+                .and_then(|vectors| vectors.get(&voice.to_string()))
+                .is_some_and(|vector| !vector.is_empty()),
         })
         .collect();
     list.sort_by_key(|info| (info.number.unwrap_or(usize::MAX), info.voice));

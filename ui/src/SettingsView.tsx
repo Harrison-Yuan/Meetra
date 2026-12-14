@@ -41,6 +41,7 @@ import type {
   VoiceCloneKeyStatus,
   VoiceCloneProvider,
   VoiceCloneSettings,
+  VoiceProfileInfo,
 } from "./types";
 
 interface Props {
@@ -308,6 +309,55 @@ export function SettingsView(props: Props) {
             />
             <p className="hint">{t.settings.retentionHint}</p>
           </Field>
+        </section>
+
+        <VoiceLibraryCard />
+
+        <section className="card">
+          <h2>{t.settings.autoEnd}</h2>
+
+          <Toggle
+            label={t.settings.followMeetingApps}
+            hint={t.settings.followMeetingAppsHint}
+            checked={settings.followMeetingApps}
+            onChange={(value) => props.onChange({ followMeetingApps: value })}
+          />
+
+          <Field label={t.settings.silenceAfter}>
+            <select
+              value={String(settings.silenceMinutes)}
+              onChange={(event) =>
+                props.onChange({ silenceMinutes: Number(event.target.value) })
+              }
+            >
+              {[5, 10, 15, 30].map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {fill(t.settings.minutes, { minutes })}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label={t.settings.silenceAction}>
+            <select
+              value={settings.silenceEnd}
+              onChange={(event) =>
+                props.onChange({ silenceEnd: event.target.value })
+              }
+            >
+              <option value="Prompt">{t.settings.silencePrompt}</option>
+              <option value="End">{t.settings.silenceEndNow}</option>
+              <option value="Off">{t.settings.silenceOff}</option>
+            </select>
+            <p className="hint">{t.settings.silenceHint}</p>
+          </Field>
+
+          <Toggle
+            label={t.settings.meetingDetectPrompt}
+            hint={t.settings.meetingDetectPromptHint}
+            checked={settings.meetingDetectPrompt}
+            onChange={(value) => props.onChange({ meetingDetectPrompt: value })}
+          />
         </section>
 
         <LocalModelsCard
@@ -1230,6 +1280,186 @@ function formatSyncTime(value: string): string {
   const time = new Date(value);
   if (Number.isNaN(time.getTime())) return value;
   return time.toLocaleString();
+}
+
+/// 跨会议声纹库：记住过的人下一场会自动认出；只留特征向量，不留录音。
+function VoiceLibraryCard() {
+  const { t } = useI18n();
+  const [profiles, setProfiles] = useState<VoiceProfileInfo[]>([]);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = () => {
+    api
+      .voiceLibrary()
+      .then(setProfiles)
+      .catch((reason) => setError(String(reason)));
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const rename = async (id: string, name: string) => {
+    const clean = name.trim();
+    const current = profiles.find((profile) => profile.id === id);
+    if (!clean || clean === current?.name) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await api.renameVoiceProfile(id, clean);
+      load();
+      setMessage(t.settings.voiceRenamed);
+    } catch (reason) {
+      const text = String(reason);
+      // 重名时后端会拒绝；告诉用户可以直接合并，而不是卡在错误上。
+      setError(text.includes("同名") ? t.settings.voiceDuplicate : text);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (id: string) => {
+    if (confirmRemove !== id) {
+      setConfirmRemove(id);
+      window.setTimeout(
+        () => setConfirmRemove((current) => (current === id ? null : current)),
+        3000,
+      );
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await api.removeVoiceProfile(id);
+      setConfirmRemove(null);
+      load();
+      setMessage(t.settings.voiceRemoved);
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const merge = async (fromId: string, intoId: string) => {
+    if (!intoId || intoId === fromId) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await api.mergeVoiceProfiles(fromId, intoId);
+      load();
+      setMessage(t.settings.voiceMerged);
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>
+          {fill(t.settings.voiceLibraryTitle, { count: profiles.length })}
+        </h2>
+        {profiles.length > 0 && (
+          <span className="pill green">{t.settings.voiceLibraryPill}</span>
+        )}
+      </div>
+      <p className="muted">{t.settings.voiceLibraryBody}</p>
+
+      {profiles.length === 0 ? (
+        <p className="muted">{t.settings.voiceLibraryEmpty}</p>
+      ) : (
+        <div className="template-list">
+          {profiles.map((profile) => (
+            <div className="voice-row" key={profile.id}>
+              <VoiceProfileNameInput
+                value={profile.name}
+                disabled={busy}
+                onSave={(name) => void rename(profile.id, name)}
+              />
+              <span className="muted">
+                {fill(t.settings.voiceLibrarySamples, {
+                  count: profile.samples,
+                })}
+              </span>
+              <select
+                value=""
+                disabled={busy || profiles.length < 2}
+                title={t.settings.voiceLibraryMerge}
+                onChange={(event) => {
+                  if (event.target.value) {
+                    void merge(profile.id, event.target.value);
+                  }
+                }}
+              >
+                <option value="">{t.settings.voiceLibraryMerge}</option>
+                {profiles
+                  .filter((other) => other.id !== profile.id)
+                  .map((other) => (
+                    <option key={other.id} value={other.id}>
+                      {other.name}
+                    </option>
+                  ))}
+              </select>
+              <button
+                className={`ghost small ${confirmRemove === profile.id ? "danger" : ""}`}
+                disabled={busy}
+                onClick={() => void remove(profile.id)}
+              >
+                {confirmRemove === profile.id
+                  ? t.settings.voiceRemoveConfirm
+                  : t.common.delete}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {message && <p className="hint">{message}</p>}
+      {error && <p className="error-text">{error}</p>}
+    </section>
+  );
+}
+
+/// 声纹库里的名字改名：失焦或回车才提交，避免每敲一个字就打一次盘。
+function VoiceProfileNameInput({
+  value,
+  disabled,
+  onSave,
+}: {
+  value: string;
+  disabled: boolean;
+  onSave: (name: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => {
+    if (draft.trim() !== value.trim()) onSave(draft.trim());
+  };
+  return (
+    <input
+      className="voice-name"
+      value={draft}
+      disabled={disabled}
+      spellCheck={false}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          commit();
+          (event.target as HTMLInputElement).blur();
+        }
+      }}
+    />
+  );
 }
 
 function LaunchAtLoginRow({

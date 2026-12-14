@@ -33,6 +33,8 @@ pub mod tts;
 pub mod updates;
 pub mod vad;
 pub mod voice_clone;
+pub mod voice_library;
+pub mod watch;
 
 pub const APP_NAME: &str = "会译";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
