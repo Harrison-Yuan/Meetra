@@ -4,8 +4,8 @@
   "license": "Apache-2.0",
   "version": "0.1.0",
   "scripts": {
-    "dev": "tauri dev",
-    "build": "tauri build",
+    "dev": "node scripts/clean-old-build.mjs && tauri dev",
+    "build": "node scripts/clean-old-build.mjs && tauri build",
     "ui:install": "npm --prefix ui install",
     "ui:dev": "npm --prefix ui run dev",
     "ui:build": "npm --prefix ui run build"

@@ -4,9 +4,15 @@
   "version": "0.4.0",
   "identifier": "io.github.lingyichen.huiyi.rust",
   "build": {
-    "beforeDevCommand": { "cwd": "../ui", "script": "npm run dev" },
+    "beforeDevCommand": {
+      "cwd": "../ui",
+      "script": "node ../scripts/clean-old-build.mjs && npm run dev"
+    },
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": { "cwd": "../ui", "script": "npm run build" },
+    "beforeBuildCommand": {
+      "cwd": "../ui",
+      "script": "node ../scripts/clean-old-build.mjs && npm run build"
+    },
     "frontendDist": "../ui/dist"
   },
   "app": {

@@ -1,5 +1,23 @@
 # macOS 的 Swift 运行时（libswift_Concurrency 等）只在 dyld 共享缓存里，
 # 磁盘上没有对应文件；screencapturekit 的 Swift 桥接以 @rpath 形式引用它，
-# 需要在链接时补上系统 rpath，否则开发模式启动会 dyld: Library not loaded。
+# 需要在链接时补上 Swift 兼容库与系统 rpath，否则开发模式启动会
+# dyld: Library not loaded。
+#
+# 两条 -L 候选分别对应只装 Command Line Tools 和装了完整 Xcode 的机器；
+# 不存在的目录链接器会忽略。参数统一写在这里，包装脚本与直接 cargo 才会共用
+# 同一份编译缓存，不会因为 RUSTFLAGS 不同各自重编一整套依赖。
 [target.'cfg(target_os = "macos")']
-rustflags = ["-C", "link-arg=-Wl,-rpath,/usr/lib/swift"]
+rustflags = [
+  "-L",
+  "/Library/Developer/CommandLineTools/usr/lib/swift/macosx",
+  "-L",
+  "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/macosx",
+  "-L",
+  "/Applications/Xcode.app/Contents/Developer/usr/lib/swift/macosx",
+  "-l",
+  "swiftCompatibility56",
+  "-l",
+  "swiftCompatibilityConcurrency",
+  "-C",
+  "link-arg=-Wl,-rpath,/usr/lib/swift",
+]
